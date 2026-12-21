@@ -51,7 +51,17 @@ app.use((req, res, next) => {
 app.use('/graphql', graphqlHttp({
   schema: graphqlSchema,
   rootValue: graphqlResolver,
-  graphiql : true           //a nice graphical interface.
+  graphiql : true,           //a nice graphical interface.
+  formatError(err){
+    if(!err.originalError){
+      return err;
+    }
+
+    const data = err.originalError.data;
+    const message = err.message || 'an error occured';
+    const code = err.originalError.code || 500;
+    return {message: message, status: code, data: data};
+  }
 }))
 
 app.use((error, req, res, next) => {
