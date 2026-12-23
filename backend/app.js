@@ -51,6 +51,8 @@ app.use((req, res, next) => {
   next();
 });
 
+ap
+
 app.use(auth);
 
 app.use('/graphql', graphqlHttp({
