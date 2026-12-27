@@ -16,6 +16,26 @@
   text-align: center;
 }
 
+.feed__filters {
+  text-align: center;
+  margin: 1rem 0;
+}
+
+.feed__filter {
+  font: inherit;
+  border: 1px solid #3b0062;
+  color: #3b0062;
+  background: none;
+  padding: 0.5rem 1rem;
+  cursor: pointer;
+  text-transform: uppercase;
+}
+
+.feed__filter--active {
+  background: #3b0062;
+  color: white;
+}
+
 .new-post__preview-image {
   width: 15rem;
   height: 7rem;

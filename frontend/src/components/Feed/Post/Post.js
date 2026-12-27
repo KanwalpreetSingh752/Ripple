@@ -17,8 +17,16 @@ const post = props => (
     <div className="post__content">{props.content}</div> */}
     <div className="post__actions">
       <Button mode="flat" link={props.id}>
-        View
+        Comments ({props.commentCount || 0})
       </Button>
+      <Button mode="flat" onClick={props.onLike}>
+        {props.likedByMe ? 'Unlike' : 'Like'} ({props.likeCount || 0})
+      </Button>
+      {props.creatorId !== props.userId && (
+        <Button mode="flat" onClick={props.onFollow}>
+          {props.followingByMe ? 'Unfollow' : 'Follow'}
+        </Button>
+      )}
       <Button mode="flat" onClick={props.onStartEdit}>
         Edit
       </Button>

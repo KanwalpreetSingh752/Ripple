@@ -3,6 +3,69 @@ const validator = require("validator");
 const User = require("../models/user");
 const jwt = require("jsonwebtoken");
 const Post = require("../models/post");
+const Like = require("../models/like");
+const Comment = require("../models/comment");
+const Follow = require("../models/follow");
+
+const getFollowData = async (follower, following) => {
+  const [followingExists, followersCount, followingCount] = await Promise.all([
+    Follow.exists({ follower: follower, following: following }),
+    Follow.countDocuments({ following: following }),
+    Follow.countDocuments({ follower: following }),
+  ]);
+  return {
+    following: !!followingExists,
+    followersCount: followersCount,
+    followingCount: followingCount,
+  };
+};
+
+const getUsersByFollow = async (page, filter, field) => {
+  if (!page) {
+    page = 1;
+  }
+  if (!Number.isInteger(page) || page < 1) {
+    const error = new Error("page is invalid");
+    error.code = 422;
+    throw error;
+  }
+
+  const perPage = 20;
+  const totalUsers = await Follow.countDocuments(filter);
+  const follows = await Follow.find(filter)
+    .sort({ createdAt: -1 })
+    .skip((page - 1) * perPage)
+    .limit(perPage)
+    .populate(field);
+  return {
+    users: follows.map((follow) => follow[field]),
+    totalUsers: totalUsers,
+  };
+};
+
+const validateComment = (content) => {
+  if (
+    validator.isEmpty(content.trim()) ||
+    !validator.isLength(content.trim(), { min: 1, max: 1000 })
+  ) {
+    const error = new Error("comment is invalid");
+    error.code = 422;
+    throw error;
+  }
+};
+
+const getPostStats = async (postId, userId) => {
+  const [likeCount, likedByMe, commentCount] = await Promise.all([
+    Like.countDocuments({ post: postId }),
+    Like.exists({ post: postId, user: userId }),
+    Comment.countDocuments({ post: postId }),
+  ]);
+  return {
+    likeCount: likeCount,
+    likedByMe: !!likedByMe,
+    commentCount: commentCount,
+  };
+};
 
 module.exports = {
   createUser: async function ({ userInput }, req) {
@@ -179,28 +242,310 @@ module.exports = {
 
     await Post.findByIdAndDelete(id);
     await User.findByIdAndUpdate(req.userId, { $pull: { posts: id } });
+    await Like.deleteMany({ post: id });
+    await Comment.deleteMany({ post: id });
     return true;
   },
-
-  posts: async function ({page}, req) {
+  likePost: async function ({ postId }, req) {
     if (!req.isAuth) {
       const error = new Error("not authenticated");
       error.code = 401;
       throw error;
     }
 
-    if(!page){
-        page = 1;
+    const post = await Post.findById(postId);
+    if (!post) {
+      const error = new Error("no post found");
+      error.code = 404;
+      throw error;
+    }
+
+    try {
+      await Like.create({ user: req.userId, post: postId });
+    } catch (err) {
+      if (err.code !== 11000) {
+        throw err;
+      }
+    }
+
+    const stats = await getPostStats(postId, req.userId);
+    return {
+      likeCount: stats.likeCount,
+      likedByMe: stats.likedByMe,
+    };
+  },
+  unlikePost: async function ({ postId }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const post = await Post.findById(postId);
+    if (!post) {
+      const error = new Error("no post found");
+      error.code = 404;
+      throw error;
+    }
+
+    await Like.findOneAndDelete({ user: req.userId, post: postId });
+    const stats = await getPostStats(postId, req.userId);
+    return {
+      likeCount: stats.likeCount,
+      likedByMe: stats.likedByMe,
+    };
+  },
+  createComment: async function ({ postId, content }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+    validateComment(content);
+
+    const post = await Post.findById(postId);
+    if (!post) {
+      const error = new Error("no post found");
+      error.code = 404;
+      throw error;
+    }
+    const user = await User.findById(req.userId);
+    if (!user) {
+      const error = new Error("Invalid user");
+      error.code = 401;
+      throw error;
+    }
+
+    const comment = new Comment({
+      post: postId,
+      creator: req.userId,
+      content: content.trim(),
+    });
+    await comment.save();
+    await comment.populate("creator").execPopulate();
+    return {
+      ...comment._doc,
+      _id: comment._id.toString(),
+      post: comment.post.toString(),
+      createdAt: comment.createdAt.toISOString(),
+      updatedAt: comment.updatedAt.toISOString(),
+    };
+  },
+  updateComment: async function ({ id, content }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+    validateComment(content);
+
+    const comment = await Comment.findById(id);
+    if (!comment) {
+      const error = new Error("no comment found");
+      error.code = 404;
+      throw error;
+    }
+    if (comment.creator.toString() !== req.userId) {
+      const error = new Error("not authorized");
+      error.code = 403;
+      throw error;
+    }
+
+    comment.content = content.trim();
+    await comment.save();
+    await comment.populate("creator").execPopulate();
+    return {
+      ...comment._doc,
+      _id: comment._id.toString(),
+      post: comment.post.toString(),
+      createdAt: comment.createdAt.toISOString(),
+      updatedAt: comment.updatedAt.toISOString(),
+    };
+  },
+  deleteComment: async function ({ id }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const comment = await Comment.findById(id);
+    if (!comment) {
+      const error = new Error("no comment found");
+      error.code = 404;
+      throw error;
+    }
+    if (comment.creator.toString() !== req.userId) {
+      const error = new Error("not authorized");
+      error.code = 403;
+      throw error;
+    }
+
+    await Comment.findByIdAndDelete(id);
+    return true;
+  },
+  followUser: async function ({ userId }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+    if (userId.toLowerCase() === req.userId.toLowerCase()) {
+      const error = new Error("cannot follow yourself");
+      error.code = 422;
+      throw error;
+    }
+
+    const [user, targetUser] = await Promise.all([
+      User.findById(req.userId),
+      User.findById(userId),
+    ]);
+    if (!user || !targetUser) {
+      const error = new Error("user not found");
+      error.code = 404;
+      throw error;
+    }
+
+    try {
+      await Follow.create({ follower: req.userId, following: userId });
+    } catch (err) {
+      if (err.code !== 11000) {
+        throw err;
+      }
+    }
+
+    return getFollowData(req.userId, userId);
+  },
+  unfollowUser: async function ({ userId }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+    if (userId.toLowerCase() === req.userId.toLowerCase()) {
+      const error = new Error("cannot unfollow yourself");
+      error.code = 422;
+      throw error;
+    }
+
+    const targetUser = await User.findById(userId);
+    if (!targetUser) {
+      const error = new Error("user not found");
+      error.code = 404;
+      throw error;
+    }
+
+    await Follow.findOneAndDelete({ follower: req.userId, following: userId });
+    return getFollowData(req.userId, userId);
+  },
+  comments: async function ({ postId, page }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const post = await Post.findById(postId);
+    if (!post) {
+      const error = new Error("no post found");
+      error.code = 404;
+      throw error;
+    }
+    if (!page) {
+      page = 1;
+    }
+    if (!Number.isInteger(page) || page < 1) {
+      const error = new Error("page is invalid");
+      error.code = 422;
+      throw error;
+    }
+
+    const perPage = 10;
+    const totalComments = await Comment.countDocuments({ post: postId });
+    const comments = await Comment.find({ post: postId })
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * perPage)
+      .limit(perPage)
+      .populate("creator");
+
+    return {
+      comments: comments.map((comment) => ({
+        ...comment._doc,
+        _id: comment._id.toString(),
+        post: comment.post.toString(),
+        createdAt: comment.createdAt.toISOString(),
+        updatedAt: comment.updatedAt.toISOString(),
+      })),
+      totalComments: totalComments,
+    };
+  },
+
+  posts: async function ({page, followingOnly}, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    if (!page) {
+      page = 1;
+    }
+    if (!Number.isInteger(page) || page < 1) {
+      const error = new Error("page is invalid");
+      error.code = 422;
+      throw error;
     }
 
     const perPage = 2;
 
-    const totalPosts = await Post.find().countDocuments();
-    const posts = await Post.find()
+    const postFilter = {};
+    if (followingOnly) {
+      const follows = await Follow.find({ follower: req.userId }).select(
+        "following",
+      );
+      postFilter.creator = {
+        $in: follows.map((follow) => follow.following),
+      };
+    }
+
+    const totalPosts = await Post.countDocuments(postFilter);
+    const posts = await Post.find(postFilter)
       .sort({createdAt: -1})
       .skip((page-1) * perPage)
       .limit(perPage)
       .populate("creator");
+    const postIds = posts.map((post) => post._id);
+    const creatorIds = posts.map((post) => post.creator._id);
+    const [likeCounts, likedPosts, commentCounts, followedUsers] = await Promise.all([
+      Like.aggregate([
+        { $match: { post: { $in: postIds } } },
+        { $group: { _id: "$post", count: { $sum: 1 } } },
+      ]),
+      Like.find({ post: { $in: postIds }, user: req.userId }).select("post"),
+      Comment.aggregate([
+        { $match: { post: { $in: postIds } } },
+        { $group: { _id: "$post", count: { $sum: 1 } } },
+      ]),
+      Follow.find({
+        follower: req.userId,
+        following: { $in: creatorIds },
+      }).select("following"),
+    ]);
+    const followedUserIds = new Set(
+      followedUsers.map((follow) => follow.following.toString()),
+    );
+    const likeCountsByPost = new Map(
+      likeCounts.map((like) => [like._id.toString(), like.count]),
+    );
+    const likedPostIds = new Set(
+      likedPosts.map((like) => like.post.toString()),
+    );
+    const commentCountsByPost = new Map(
+      commentCounts.map((comment) => [
+        comment._id.toString(),
+        comment.count,
+      ]),
+    );
 
     return {
       posts: posts.map((p) => {
@@ -209,10 +554,46 @@ module.exports = {
           _id: p._id.toString(),
           createdAt: p.createdAt.toISOString(),
           updatedAt: p.updatedAt.toISOString(),
+          likeCount: likeCountsByPost.get(p._id.toString()) || 0,
+          likedByMe: likedPostIds.has(p._id.toString()),
+          commentCount: commentCountsByPost.get(p._id.toString()) || 0,
+          followingByMe: followedUserIds.has(p.creator._id.toString()),
         };
       }),
       totalPosts: totalPosts,
     };
+  },
+  followers: async function ({ userId, page }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      const error = new Error("user not found");
+      error.code = 404;
+      throw error;
+    }
+
+    return getUsersByFollow(page, { following: userId }, "follower");
+  },
+  following: async function ({ userId, page }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      const error = new Error("user not found");
+      error.code = 404;
+      throw error;
+    }
+
+    return getUsersByFollow(page, { follower: userId }, "following");
   },
   post: async function({id}, req){
     if (!req.isAuth) {
@@ -232,7 +613,12 @@ module.exports = {
         ...post._doc,
         _id: post._id.toString(),
         createdAt: post.createdAt.toISOString(),
-        updatedAt: post.updatedAt.toISOString()
+        updatedAt: post.updatedAt.toISOString(),
+        ...await getPostStats(post._id, req.userId),
+        followingByMe: !!(await Follow.exists({
+          follower: req.userId,
+          following: post.creator._id,
+        }))
     }
     
   }
