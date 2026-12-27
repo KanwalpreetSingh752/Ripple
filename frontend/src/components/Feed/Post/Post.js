@@ -22,6 +22,11 @@ const post = props => (
       <Button mode="flat" onClick={props.onLike}>
         {props.likedByMe ? 'Unlike' : 'Like'} ({props.likeCount || 0})
       </Button>
+      {props.creatorId !== props.userId && (
+        <Button mode="flat" onClick={props.onFollow}>
+          {props.followingByMe ? 'Unfollow' : 'Follow'}
+        </Button>
+      )}
       <Button mode="flat" onClick={props.onStartEdit}>
         Edit
       </Button>

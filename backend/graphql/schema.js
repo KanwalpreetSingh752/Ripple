@@ -14,6 +14,7 @@ module.exports = buildSchema(`
         likeCount: Int
         likedByMe: Boolean
         commentCount: Int
+        followingByMe: Boolean
     }
 
     type Comment {
@@ -33,6 +34,17 @@ module.exports = buildSchema(`
     type CommentData {
         comments: [Comment!]!
         totalComments: Int!
+    }
+
+    type FollowData {
+        following: Boolean!
+        followersCount: Int!
+        followingCount: Int!
+    }
+
+    type UserData {
+        users: [User!]!
+        totalUsers: Int!
     }
 
     type User{
@@ -75,13 +87,17 @@ module.exports = buildSchema(`
         createComment(postId: ID!, content: String!) : Comment!
         updateComment(id: ID!, content: String!) : Comment!
         deleteComment(id: ID!) : Boolean!
+        followUser(userId: ID!) : FollowData!
+        unfollowUser(userId: ID!) : FollowData!
     }
 
     type RootQuery{    
         login(email: String!, password: String!): AuthData!
-        posts(page: Int): PostData!
+        posts(page: Int, followingOnly: Boolean): PostData!
         post(id: ID!): Post!
         comments(postId: ID!, page: Int): CommentData!
+        followers(userId: ID!, page: Int): UserData!
+        following(userId: ID!, page: Int): UserData!
     }
 
     schema {

@@ -17,6 +17,7 @@ class Feed extends Component {
     editPost: null,
     status: "",
     postPage: 1,
+    feedFilter: "all",
     postsLoading: true,
     editLoading: false,
   };
@@ -41,7 +42,7 @@ class Feed extends Component {
     this.loadPosts();
   }
 
-  loadPosts = (direction) => {
+  loadPosts = (direction, feedFilter = this.state.feedFilter) => {
     if (direction) {
       this.setState({ postsLoading: true, posts: [] });
     }
@@ -57,25 +58,31 @@ class Feed extends Component {
 
     const graphqlQuery = {
       query: `
-        {
-          posts(page: ${page}) {
+        query Posts($page: Int, $followingOnly: Boolean) {
+          posts(page: $page, followingOnly: $followingOnly) {
             posts {
               _id
               title
               content
               imageUrl
               creator {
+                _id
                 name
               }
               createdAt
               likeCount
               likedByMe
               commentCount
+              followingByMe
             }
             totalPosts
           }
         }
       `,
+      variables: {
+        page: page,
+        followingOnly: feedFilter === "following",
+      },
     };
     fetch("http://localhost:8081/graphql", {
       method: "POST",
@@ -103,6 +110,61 @@ class Feed extends Component {
           totalPosts: resData.data.posts.totalPosts,
           postsLoading: false,
         });
+      })
+      .catch(this.catchError);
+  };
+
+  feedFilterChangeHandler = (feedFilter) => {
+    this.setState(
+      {
+        feedFilter: feedFilter,
+        postPage: 1,
+        posts: [],
+        postsLoading: true,
+      },
+      () => this.loadPosts(null, feedFilter),
+    );
+  };
+
+  followUserHandler = (userId, following) => {
+    const operation = following ? "unfollowUser" : "followUser";
+    const graphqlQuery = {
+      query: `
+        mutation FollowUser($userId: ID!) {
+          ${operation}(userId: $userId) {
+            following
+            followersCount
+            followingCount
+          }
+        }
+      `,
+      variables: { userId: userId },
+    };
+    fetch("http://localhost:8081/graphql", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + this.props.token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(graphqlQuery),
+    })
+      .then((res) => res.json())
+      .then((resData) => {
+        if (resData.errors) {
+          throw new Error("Updating follow failed");
+        }
+        if (this.state.feedFilter === "following") {
+          this.loadPosts();
+          return;
+        }
+        const followData = resData.data[operation];
+        this.setState((prevState) => ({
+          posts: prevState.posts.map((post) =>
+            post.creator._id === userId
+              ? { ...post, followingByMe: followData.following }
+              : post,
+          ),
+        }));
       })
       .catch(this.catchError);
   };
@@ -390,6 +452,32 @@ class Feed extends Component {
             New Post
           </Button>
         </section>
+        <section className="feed__filters">
+          <button
+            className={
+              this.state.feedFilter === "all"
+                ? "feed__filter feed__filter--active"
+                : "feed__filter"
+            }
+            type="button"
+            aria-pressed={this.state.feedFilter === "all"}
+            onClick={this.feedFilterChangeHandler.bind(this, "all")}
+          >
+            All posts
+          </button>
+          <button
+            className={
+              this.state.feedFilter === "following"
+                ? "feed__filter feed__filter--active"
+                : "feed__filter"
+            }
+            type="button"
+            aria-pressed={this.state.feedFilter === "following"}
+            onClick={this.feedFilterChangeHandler.bind(this, "following")}
+          >
+            Following
+          </button>
+        </section>
         <section className="feed">
           {this.state.postsLoading && (
             <div style={{ textAlign: "center", marginTop: "2rem" }}>
@@ -410,6 +498,8 @@ class Feed extends Component {
                 <Post
                   key={post._id}
                   id={post._id}
+                  creatorId={post.creator._id}
+                  userId={this.props.userId}
                   author={post.creator.name}
                   date={new Date(post.createdAt).toLocaleDateString("en-US")}
                   title={post.title}
@@ -418,6 +508,12 @@ class Feed extends Component {
                   likeCount={post.likeCount}
                   likedByMe={post.likedByMe}
                   commentCount={post.commentCount}
+                  followingByMe={post.followingByMe}
+                  onFollow={this.followUserHandler.bind(
+                    this,
+                    post.creator._id,
+                    post.followingByMe,
+                  )}
                   onLike={this.likePostHandler.bind(
                     this,
                     post._id,
