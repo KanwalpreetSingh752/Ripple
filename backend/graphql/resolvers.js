@@ -32,7 +32,7 @@ module.exports = {
       const error = new Error("User exists already!");
       throw error;
     }
-    const hashedPw = bcrypt.hash(userInput.password, 12);
+    const hashedPw = await bcrypt.hash(userInput.password, 12);
     const user = new User({
       email: userInput.email,
       name: userInput.name,
@@ -65,7 +65,7 @@ module.exports = {
         userId: user._id.toString(),
         email: user.email,
       },
-      "somesupersecretsecret",
+      process.env.JWT_SECRET,
       { expiresIn: "1h" },
     );
     return { token: token, userId: user._id.toString() };
@@ -122,9 +122,64 @@ module.exports = {
     return {
       ...createdPost._doc,
       _id: createdPost._id.toString(),
-      createdAt: createdAt.toISOString(),
+      createdAt: createdPost.createdAt.toISOString(),
       updatedAt: createdPost.updatedAt.toISOString(),
     };
+  },
+  updatePost: async function ({ id, postInput }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const post = await Post.findById(id);
+    if (!post) {
+      const error = new Error("no post found");
+      error.code = 404;
+      throw error;
+    }
+    if (post.creator.toString() !== req.userId) {
+      const error = new Error("not authorized");
+      error.code = 403;
+      throw error;
+    }
+
+    post.title = postInput.title;
+    post.content = postInput.content;
+    post.imageUrl = postInput.imageUrl;
+    const updatedPost = await post.save();
+
+    return {
+      ...updatedPost._doc,
+      _id: updatedPost._id.toString(),
+      creator: await User.findById(updatedPost.creator),
+      createdAt: updatedPost.createdAt.toISOString(),
+      updatedAt: updatedPost.updatedAt.toISOString(),
+    };
+  },
+  deletePost: async function ({ id }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const post = await Post.findById(id);
+    if (!post) {
+      const error = new Error("no post found");
+      error.code = 404;
+      throw error;
+    }
+    if (post.creator.toString() !== req.userId) {
+      const error = new Error("not authorized");
+      error.code = 403;
+      throw error;
+    }
+
+    await Post.findByIdAndDelete(id);
+    await User.findByIdAndUpdate(req.userId, { $pull: { posts: id } });
+    return true;
   },
 
   posts: async function ({page}, req) {
@@ -159,4 +214,26 @@ module.exports = {
       totalPosts: totalPosts,
     };
   },
+  post: async function({id}, req){
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const post = await Post.findById(id).populate('creator');
+
+    if(!post){
+        const error = new Error('no post found');
+        error.code = 404;
+        throw error;
+    }
+    return {
+        ...post._doc,
+        _id: post._id.toString(),
+        createdAt: post.createdAt.toISOString(),
+        updatedAt: post.updatedAt.toISOString()
+    }
+    
+  }
 };

@@ -1,14 +1,21 @@
 const path = require('path');
+const fs = require('fs');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const express = require('express');
 const bodyParser = require('body-parser');
 const mongoose = require('mongoose');
 const multer = require('multer');
-const {graphqlHttp} = require('express-graphql')
+const {graphqlHTTP} = require('express-graphql')
 const graphqlSchema = require('./graphql/schema');
 const graphqlResolver = require('./graphql/resolvers');
 const auth = require('./middleware/auth')
+const authController = require('./controllers/auth');
 const app = express();
+
+if (!process.env.JWT_SECRET) {
+  throw new Error('JWT_SECRET is required in backend/.env');
+}
 
 const fileStorage = multer.diskStorage({
   destination: (req, file, cb) => {
@@ -51,11 +58,30 @@ app.use((req, res, next) => {
   next();
 });
 
-ap
-
 app.use(auth);
 
-app.use('/graphql', graphqlHttp({
+app.get('/auth/status', authController.getUserStatus);
+app.patch('/auth/status', authController.updateUserStatus);
+
+app.put('/post-image', (req, res, next) => {
+  if(!req.isAuth){
+    throw new Error('not authenticated');
+  }
+  
+  if(!req.file){
+    return res.status(200).json({message: 'no file provided'});
+  }
+
+  if(req.body.oldPath){
+    clearImage(req.body.oldPath);
+  }
+
+  return res.status(201).json({message: 'file stored', filePath: req.file.path})
+})
+
+
+
+app.use('/graphql', graphqlHTTP({
   schema: graphqlSchema,
   rootValue: graphqlResolver,
   graphiql : true,           //a nice graphical interface.
@@ -79,11 +105,21 @@ app.use((error, req, res, next) => {
   res.status(status).json({ message: message, data: data });
 });
 
+const mongoUri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/messages';
+
 mongoose
-  .connect(
-    'mongodb+srv://maximilian:9u4biljMQc4jjqbe@cluster0-ntrwp.mongodb.net/messages?retryWrites=true'
-  )
+  .connect(mongoUri, {
+    useNewUrlParser: true,
+    useUnifiedTopology: true
+  })
   .then(result => {
-    app.listen(8080);
+    console.log('MongoDB connected');
   })
   .catch(err => console.log(err));
+
+app.listen(process.env.PORT || 8080);
+
+  const clearImage = filePath => {
+    filePath = path.join(__dirname, filePath);
+    fs.unlink(filePath, err => console.log(err));
+  };
