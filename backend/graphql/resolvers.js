@@ -3,6 +3,32 @@ const validator = require("validator");
 const User = require("../models/user");
 const jwt = require("jsonwebtoken");
 const Post = require("../models/post");
+const Like = require("../models/like");
+const Comment = require("../models/comment");
+
+const validateComment = (content) => {
+  if (
+    validator.isEmpty(content.trim()) ||
+    !validator.isLength(content.trim(), { min: 1, max: 1000 })
+  ) {
+    const error = new Error("comment is invalid");
+    error.code = 422;
+    throw error;
+  }
+};
+
+const getPostStats = async (postId, userId) => {
+  const [likeCount, likedByMe, commentCount] = await Promise.all([
+    Like.countDocuments({ post: postId }),
+    Like.exists({ post: postId, user: userId }),
+    Comment.countDocuments({ post: postId }),
+  ]);
+  return {
+    likeCount: likeCount,
+    likedByMe: !!likedByMe,
+    commentCount: commentCount,
+  };
+};
 
 module.exports = {
   createUser: async function ({ userInput }, req) {
@@ -179,7 +205,188 @@ module.exports = {
 
     await Post.findByIdAndDelete(id);
     await User.findByIdAndUpdate(req.userId, { $pull: { posts: id } });
+    await Like.deleteMany({ post: id });
+    await Comment.deleteMany({ post: id });
     return true;
+  },
+  likePost: async function ({ postId }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const post = await Post.findById(postId);
+    if (!post) {
+      const error = new Error("no post found");
+      error.code = 404;
+      throw error;
+    }
+
+    try {
+      await Like.create({ user: req.userId, post: postId });
+    } catch (err) {
+      if (err.code !== 11000) {
+        throw err;
+      }
+    }
+
+    const stats = await getPostStats(postId, req.userId);
+    return {
+      likeCount: stats.likeCount,
+      likedByMe: stats.likedByMe,
+    };
+  },
+  unlikePost: async function ({ postId }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const post = await Post.findById(postId);
+    if (!post) {
+      const error = new Error("no post found");
+      error.code = 404;
+      throw error;
+    }
+
+    await Like.findOneAndDelete({ user: req.userId, post: postId });
+    const stats = await getPostStats(postId, req.userId);
+    return {
+      likeCount: stats.likeCount,
+      likedByMe: stats.likedByMe,
+    };
+  },
+  createComment: async function ({ postId, content }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+    validateComment(content);
+
+    const post = await Post.findById(postId);
+    if (!post) {
+      const error = new Error("no post found");
+      error.code = 404;
+      throw error;
+    }
+    const user = await User.findById(req.userId);
+    if (!user) {
+      const error = new Error("Invalid user");
+      error.code = 401;
+      throw error;
+    }
+
+    const comment = new Comment({
+      post: postId,
+      creator: req.userId,
+      content: content.trim(),
+    });
+    await comment.save();
+    await comment.populate("creator").execPopulate();
+    return {
+      ...comment._doc,
+      _id: comment._id.toString(),
+      post: comment.post.toString(),
+      createdAt: comment.createdAt.toISOString(),
+      updatedAt: comment.updatedAt.toISOString(),
+    };
+  },
+  updateComment: async function ({ id, content }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+    validateComment(content);
+
+    const comment = await Comment.findById(id);
+    if (!comment) {
+      const error = new Error("no comment found");
+      error.code = 404;
+      throw error;
+    }
+    if (comment.creator.toString() !== req.userId) {
+      const error = new Error("not authorized");
+      error.code = 403;
+      throw error;
+    }
+
+    comment.content = content.trim();
+    await comment.save();
+    await comment.populate("creator").execPopulate();
+    return {
+      ...comment._doc,
+      _id: comment._id.toString(),
+      post: comment.post.toString(),
+      createdAt: comment.createdAt.toISOString(),
+      updatedAt: comment.updatedAt.toISOString(),
+    };
+  },
+  deleteComment: async function ({ id }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const comment = await Comment.findById(id);
+    if (!comment) {
+      const error = new Error("no comment found");
+      error.code = 404;
+      throw error;
+    }
+    if (comment.creator.toString() !== req.userId) {
+      const error = new Error("not authorized");
+      error.code = 403;
+      throw error;
+    }
+
+    await Comment.findByIdAndDelete(id);
+    return true;
+  },
+  comments: async function ({ postId, page }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const post = await Post.findById(postId);
+    if (!post) {
+      const error = new Error("no post found");
+      error.code = 404;
+      throw error;
+    }
+    if (!page) {
+      page = 1;
+    }
+    if (!Number.isInteger(page) || page < 1) {
+      const error = new Error("page is invalid");
+      error.code = 422;
+      throw error;
+    }
+
+    const perPage = 10;
+    const totalComments = await Comment.countDocuments({ post: postId });
+    const comments = await Comment.find({ post: postId })
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * perPage)
+      .limit(perPage)
+      .populate("creator");
+
+    return {
+      comments: comments.map((comment) => ({
+        ...comment._doc,
+        _id: comment._id.toString(),
+        post: comment.post.toString(),
+        createdAt: comment.createdAt.toISOString(),
+        updatedAt: comment.updatedAt.toISOString(),
+      })),
+      totalComments: totalComments,
+    };
   },
 
   posts: async function ({page}, req) {
@@ -201,6 +408,30 @@ module.exports = {
       .skip((page-1) * perPage)
       .limit(perPage)
       .populate("creator");
+    const postIds = posts.map((post) => post._id);
+    const [likeCounts, likedPosts, commentCounts] = await Promise.all([
+      Like.aggregate([
+        { $match: { post: { $in: postIds } } },
+        { $group: { _id: "$post", count: { $sum: 1 } } },
+      ]),
+      Like.find({ post: { $in: postIds }, user: req.userId }).select("post"),
+      Comment.aggregate([
+        { $match: { post: { $in: postIds } } },
+        { $group: { _id: "$post", count: { $sum: 1 } } },
+      ]),
+    ]);
+    const likeCountsByPost = new Map(
+      likeCounts.map((like) => [like._id.toString(), like.count]),
+    );
+    const likedPostIds = new Set(
+      likedPosts.map((like) => like.post.toString()),
+    );
+    const commentCountsByPost = new Map(
+      commentCounts.map((comment) => [
+        comment._id.toString(),
+        comment.count,
+      ]),
+    );
 
     return {
       posts: posts.map((p) => {
@@ -209,6 +440,9 @@ module.exports = {
           _id: p._id.toString(),
           createdAt: p.createdAt.toISOString(),
           updatedAt: p.updatedAt.toISOString(),
+          likeCount: likeCountsByPost.get(p._id.toString()) || 0,
+          likedByMe: likedPostIds.has(p._id.toString()),
+          commentCount: commentCountsByPost.get(p._id.toString()) || 0,
         };
       }),
       totalPosts: totalPosts,
@@ -232,7 +466,8 @@ module.exports = {
         ...post._doc,
         _id: post._id.toString(),
         createdAt: post.createdAt.toISOString(),
-        updatedAt: post.updatedAt.toISOString()
+        updatedAt: post.updatedAt.toISOString(),
+        ...await getPostStats(post._id, req.userId)
     }
     
   }

@@ -22,7 +22,7 @@ class Feed extends Component {
   };
 
   componentDidMount() {
-    fetch("http://localhost:8080/auth/status", {
+    fetch("http://localhost:8081/auth/status", {
       headers: {
         Authorization: "Bearer " + this.props.token,
       },
@@ -68,13 +68,16 @@ class Feed extends Component {
                 name
               }
               createdAt
+              likeCount
+              likedByMe
+              commentCount
             }
             totalPosts
           }
         }
       `,
     };
-    fetch("http://localhost:8080/graphql", {
+    fetch("http://localhost:8081/graphql", {
       method: "POST",
       headers: {
         Authorization: "Bearer " + this.props.token,
@@ -106,7 +109,7 @@ class Feed extends Component {
 
   statusUpdateHandler = (event) => {
     event.preventDefault();
-    fetch("http://localhost:8080/auth/status", {
+    fetch("http://localhost:8081/auth/status", {
       method: "PATCH",
       headers: {
         Authorization: "Bearer " + this.props.token,
@@ -191,7 +194,7 @@ class Feed extends Component {
         variables: variables,
       };
 
-      fetch("http://localhost:8080/graphql", {
+      fetch("http://localhost:8081/graphql", {
         method: "POST",
         body: JSON.stringify(graphqlQuery),
         headers: {
@@ -250,7 +253,7 @@ class Feed extends Component {
       if (this.state.editPost) {
         formData.append("oldPath", this.state.editPost.imagePath);
       }
-      fetch("http://localhost:8080/post-image", {
+      fetch("http://localhost:8081/post-image", {
         method: "PUT",
         headers: {
           Authorization: "Bearer " + this.props.token,
@@ -276,6 +279,42 @@ class Feed extends Component {
     this.setState({ status: value });
   };
 
+  likePostHandler = (postId, likedByMe) => {
+    const operation = likedByMe ? "unlikePost" : "likePost";
+    const graphqlQuery = {
+      query: `
+        mutation LikePost($postId: ID!) {
+          ${operation}(postId: $postId) {
+            likeCount
+            likedByMe
+          }
+        }
+      `,
+      variables: { postId: postId },
+    };
+    fetch("http://localhost:8081/graphql", {
+      method: "POST",
+      headers: {
+        Authorization: "Bearer " + this.props.token,
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify(graphqlQuery),
+    })
+      .then((res) => res.json())
+      .then((resData) => {
+        if (resData.errors) {
+          throw new Error("Updating like failed");
+        }
+        const likeData = resData.data[operation];
+        this.setState((prevState) => ({
+          posts: prevState.posts.map((post) =>
+            post._id === postId ? { ...post, ...likeData } : post,
+          ),
+        }));
+      })
+      .catch(this.catchError);
+  };
+
   deletePostHandler = (postId) => {
     this.setState({ postsLoading: true });
     const graphqlQuery = {
@@ -286,7 +325,7 @@ class Feed extends Component {
       `,
       variables: { id: postId },
     };
-    fetch("http://localhost:8080/graphql", {
+    fetch("http://localhost:8081/graphql", {
       method: "POST",
       headers: {
         Authorization: "Bearer " + this.props.token,
@@ -376,6 +415,14 @@ class Feed extends Component {
                   title={post.title}
                   image={post.imageUrl}
                   content={post.content}
+                  likeCount={post.likeCount}
+                  likedByMe={post.likedByMe}
+                  commentCount={post.commentCount}
+                  onLike={this.likePostHandler.bind(
+                    this,
+                    post._id,
+                    post.likedByMe,
+                  )}
                   onStartEdit={this.startEditPostHandler.bind(this, post._id)}
                   onDelete={this.deletePostHandler.bind(this, post._id)}
                 />

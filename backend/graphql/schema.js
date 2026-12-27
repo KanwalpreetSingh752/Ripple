@@ -11,8 +11,29 @@ module.exports = buildSchema(`
         creator: User!
         createdAt: String!
         updatedAt: String!
+        likeCount: Int
+        likedByMe: Boolean
+        commentCount: Int
     }
 
+    type Comment {
+        _id: ID!
+        post: ID!
+        creator: User!
+        content: String!
+        createdAt: String!
+        updatedAt: String!
+    }
+
+    type LikeData {
+        likeCount: Int!
+        likedByMe: Boolean!
+    }
+
+    type CommentData {
+        comments: [Comment!]!
+        totalComments: Int!
+    }
 
     type User{
         _id: ID!
@@ -49,12 +70,18 @@ module.exports = buildSchema(`
         createPost(postInput: PostInputData) : Post!
         updatePost(id: ID!, postInput: PostInputData) : Post!
         deletePost(id: ID!) : Boolean!
+        likePost(postId: ID!) : LikeData!
+        unlikePost(postId: ID!) : LikeData!
+        createComment(postId: ID!, content: String!) : Comment!
+        updateComment(id: ID!, content: String!) : Comment!
+        deleteComment(id: ID!) : Boolean!
     }
 
     type RootQuery{    
         login(email: String!, password: String!): AuthData!
         posts(page: Int): PostData!
         post(id: ID!): Post!
+        comments(postId: ID!, page: Int): CommentData!
     }
 
     schema {
