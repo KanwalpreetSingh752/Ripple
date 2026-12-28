@@ -5,6 +5,7 @@ import './NavigationItems.css';
 
 const navItems = [
   { id: 'feed', text: 'Feed', link: '/', auth: true },
+  { id: 'messages', text: 'Messages', link: '/messages', auth: true },
   { id: 'login', text: 'Login', link: '/login', auth: false },
   { id: 'signup', text: 'Signup', link: '/signup', auth: false }
 ];

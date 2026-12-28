@@ -9,6 +9,7 @@ import MobileNavigation from "./components/Navigation/MobileNavigation/MobileNav
 import ErrorHandler from "./components/ErrorHandler/ErrorHandler";
 import FeedPage from "./pages/Feed/Feed";
 import SinglePostPage from "./pages/Feed/SinglePost/SinglePost";
+import MessagesPage from "./pages/Messages/Messages";
 import LoginPage from "./pages/Auth/Login";
 import SignupPage from "./pages/Auth/Signup";
 import { connectSocket, disconnectSocket } from "./util/socket";
@@ -228,6 +229,16 @@ class App extends Component {
             exact
             render={(props) => (
               <FeedPage userId={this.state.userId} token={this.state.token} />
+            )}
+          />
+          <Route
+            path="/messages"
+            exact
+            render={() => (
+              <MessagesPage
+                userId={this.state.userId}
+                token={this.state.token}
+              />
             )}
           />
           <Route
