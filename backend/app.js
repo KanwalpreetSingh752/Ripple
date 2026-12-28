@@ -1,6 +1,7 @@
 const path = require('path');
 const fs = require('fs');
 const http = require('http');
+const crypto = require('crypto');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const express = require('express');
@@ -24,7 +25,8 @@ const fileStorage = multer.diskStorage({
     cb(null, 'images');
   },
   filename: (req, file, cb) => {
-    cb(null, new Date().toISOString() + '-' + file.originalname);
+    const extension = file.mimetype === 'image/png' ? '.png' : '.jpg';
+    cb(null, Date.now() + '-' + crypto.randomBytes(8).toString('hex') + extension);
   }
 });
 

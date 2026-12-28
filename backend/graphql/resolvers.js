@@ -158,6 +158,48 @@ module.exports = {
 
     return { ...createdUser._doc, _id: createdUser._id.toString() };
   },
+  updateProfile: async function ({ profileInput }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const name = profileInput.name.trim();
+    const status = profileInput.status.trim();
+    const avatarUrl = profileInput.avatarUrl.replace(/\\/g, "/");
+    if (!validator.isLength(name, { min: 1, max: 50 })) {
+      const error = new Error("name must be between 1 and 50 characters");
+      error.code = 422;
+      throw error;
+    }
+    if (!validator.isLength(status, { max: 160 })) {
+      const error = new Error("status must be 160 characters or fewer");
+      error.code = 422;
+      throw error;
+    }
+    if (
+      avatarUrl &&
+      (!avatarUrl.startsWith("images/") || avatarUrl.split("/").includes(".."))
+    ) {
+      const error = new Error("avatar image path is invalid");
+      error.code = 422;
+      throw error;
+    }
+
+    const user = await User.findById(req.userId);
+    if (!user) {
+      const error = new Error("user not found");
+      error.code = 404;
+      throw error;
+    }
+
+    user.name = name;
+    user.status = status;
+    user.avatarUrl = avatarUrl;
+    const updatedUser = await user.save();
+    return { ...updatedUser._doc, _id: updatedUser._id.toString() };
+  },
   login: async function ({ email, password }) {
     const user = await User.findOne({ email: email });
 

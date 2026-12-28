@@ -13,6 +13,68 @@
   margin-bottom: 2rem;
 }
 
+.profile__avatar {
+  display: flex;
+  width: 7rem;
+  height: 7rem;
+  margin: 0 auto 1rem;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  border-radius: 50%;
+  background: #e8e0ed;
+  color: #3b0062;
+  font-size: 2.5rem;
+}
+
+.profile__avatar img {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.profile__edit-form {
+  display: flex;
+  max-width: 30rem;
+  margin: 0 auto 2rem;
+  flex-direction: column;
+  gap: 0.5rem;
+  text-align: left;
+}
+
+.profile__edit-form input,
+.profile__edit-form textarea {
+  box-sizing: border-box;
+  width: 100%;
+  padding: 0.5rem;
+  font: inherit;
+}
+
+.profile__edit-actions {
+  display: flex;
+  gap: 0.5rem;
+  margin-top: 0.5rem;
+}
+
+.profile__action {
+  padding: 0.5rem 1rem;
+  border: 1px solid #3b0062;
+  background: #3b0062;
+  color: white;
+  cursor: pointer;
+  font: inherit;
+}
+
+.profile__action--secondary {
+  background: transparent;
+  color: #3b0062;
+}
+
+.profile__action:disabled {
+  cursor: wait;
+  opacity: 0.6;
+}
+
 .profile__tabs {
   display: flex;
   justify-content: center;

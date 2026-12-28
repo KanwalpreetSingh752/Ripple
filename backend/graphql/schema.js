@@ -95,6 +95,7 @@ module.exports = buildSchema(`
         name: String!
         email: String!
         status: String!
+        avatarUrl: String
         posts: [Post!]!
     }
 
@@ -128,8 +129,15 @@ module.exports = buildSchema(`
         imageUrl: String!
     }
 
+    input ProfileInputData {
+        name: String!
+        status: String!
+        avatarUrl: String!
+    }
+
     type RootMutation{
         createUser(userInput: UserInputData) : User!
+        updateProfile(profileInput: ProfileInputData!) : User!
         createPost(postInput: PostInputData) : Post!
         updatePost(id: ID!, postInput: PostInputData) : Post!
         deletePost(id: ID!) : Boolean!

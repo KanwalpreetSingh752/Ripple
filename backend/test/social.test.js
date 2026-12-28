@@ -43,6 +43,68 @@ test("social GraphQL schema is valid", () => {
   assert.deepEqual(validateSchema(schema), []);
 });
 
+test("updateProfile rejects unauthenticated requests", async () => {
+  await assert.rejects(
+    resolvers.updateProfile(
+      { profileInput: { name: "Name", status: "", avatarUrl: "" } },
+      { isAuth: false },
+    ),
+    /not authenticated/,
+  );
+});
+
+test("updateProfile saves trimmed profile fields and a normalized avatar path", async (context) => {
+  const userId = new mongoose.Types.ObjectId();
+  const user = {
+    _id: userId,
+    _doc: {},
+    save: async function () {
+      this._doc = {
+        name: this.name,
+        status: this.status,
+        avatarUrl: this.avatarUrl,
+      };
+      return this;
+    },
+  };
+  replace(context, User, "findById", async id => {
+    assert.equal(id, userId.toString());
+    return user;
+  });
+
+  const result = await resolvers.updateProfile(
+    {
+      profileInput: {
+        name: "  Ada Lovelace  ",
+        status: "  Hello world  ",
+        avatarUrl: "images\\avatar.png",
+      },
+    },
+    { isAuth: true, userId: userId.toString() },
+  );
+
+  assert.equal(result._id, userId.toString());
+  assert.equal(result.name, "Ada Lovelace");
+  assert.equal(result.status, "Hello world");
+  assert.equal(result.avatarUrl, "images/avatar.png");
+});
+
+test("updateProfile rejects avatar paths outside the images directory", async () => {
+  await assert.rejects(
+    resolvers.updateProfile(
+      {
+        profileInput: {
+          name: "User",
+          status: "",
+          avatarUrl: "../private.png",
+        },
+      },
+      { isAuth: true, userId: new mongoose.Types.ObjectId().toString() },
+    ),
+    /avatar image path is invalid/,
+  );
+});
+
 test("likes have a unique user and post index", () => {
   const hasUniqueIndex = Like.schema.indexes().some(([fields, options]) => {
     return fields.user === 1 && fields.post === 1 && options.unique;

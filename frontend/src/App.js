@@ -246,7 +246,11 @@ class App extends Component {
             path="/profile/:userId"
             exact
             render={(props) => (
-              <ProfilePage {...props} token={this.state.token} />
+              <ProfilePage
+                {...props}
+                token={this.state.token}
+                userId={this.state.userId}
+              />
             )}
           />
           <Route
