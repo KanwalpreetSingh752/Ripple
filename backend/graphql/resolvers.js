@@ -34,6 +34,16 @@ const getConversationForParticipant = async (conversationId, userId) => {
   return conversation;
 };
 
+const getConversationParticipantKey = (firstUserId, secondUserId) =>
+  [firstUserId.toString(), secondUserId.toString()].sort().join(":");
+
+const serializeConversation = (conversation) => ({
+  ...conversation._doc,
+  _id: conversation._id.toString(),
+  createdAt: conversation.createdAt.toISOString(),
+  updatedAt: conversation.updatedAt.toISOString(),
+});
+
 const validateMessage = (content) => {
   const trimmedContent = content.trim();
   if (
@@ -591,6 +601,81 @@ module.exports = {
       await notification.save();
     }
     return true;
+  },
+  createConversation: async function ({ userId }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+    if (userId.toString().toLowerCase() === req.userId.toString().toLowerCase()) {
+      const error = new Error("cannot create a conversation with yourself");
+      error.code = 422;
+      throw error;
+    }
+
+    const targetUser = await User.findById(userId);
+    if (!targetUser) {
+      const error = new Error("user not found");
+      error.code = 404;
+      throw error;
+    }
+
+    const participantKey = getConversationParticipantKey(req.userId, userId);
+    let conversation = await Conversation.findOne({
+      participants: { $all: [req.userId, userId], $size: 2 },
+    });
+
+    if (!conversation) {
+      try {
+        conversation = await Conversation.create({
+          participantKey: participantKey,
+          participants: [req.userId, userId],
+        });
+      } catch (error) {
+        if (error.code !== 11000) {
+          throw error;
+        }
+        conversation = await Conversation.findOne({
+          participantKey: participantKey,
+        });
+        if (!conversation) {
+          throw error;
+        }
+      }
+    }
+
+    await conversation.populate("participants").execPopulate();
+    return serializeConversation(conversation);
+  },
+  conversations: async function ({ page }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+    if (!page) {
+      page = 1;
+    }
+    if (!Number.isInteger(page) || page < 1) {
+      const error = new Error("page is invalid");
+      error.code = 422;
+      throw error;
+    }
+
+    const perPage = 20;
+    const filter = { participants: req.userId };
+    const totalConversations = await Conversation.countDocuments(filter);
+    const conversations = await Conversation.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * perPage)
+      .limit(perPage)
+      .populate("participants");
+
+    return {
+      conversations: conversations.map(serializeConversation),
+      totalConversations: totalConversations,
+    };
   },
   comments: async function ({ postId, page }, req) {
     if (!req.isAuth) {

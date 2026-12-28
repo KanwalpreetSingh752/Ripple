@@ -72,6 +72,18 @@ module.exports = buildSchema(`
         totalMessages: Int!
     }
 
+    type Conversation {
+        _id: ID!
+        participants: [User!]!
+        createdAt: String!
+        updatedAt: String!
+    }
+
+    type ConversationData {
+        conversations: [Conversation!]!
+        totalConversations: Int!
+    }
+
     type UserData {
         users: [User!]!
         totalUsers: Int!
@@ -120,6 +132,7 @@ module.exports = buildSchema(`
         followUser(userId: ID!) : FollowData!
         unfollowUser(userId: ID!) : FollowData!
         markNotificationRead(id: ID!) : Boolean!
+        createConversation(userId: ID!) : Conversation!
         sendMessage(conversationId: ID!, content: String!) : Message!
         markMessageRead(conversationId: ID!, messageId: ID!) : Boolean!
     }
@@ -132,6 +145,7 @@ module.exports = buildSchema(`
         followers(userId: ID!, page: Int): UserData!
         following(userId: ID!, page: Int): UserData!
         notifications(page: Int): NotificationData!
+        conversations(page: Int): ConversationData!
         messages(conversationId: ID!, page: Int): MessageData!
     }
 

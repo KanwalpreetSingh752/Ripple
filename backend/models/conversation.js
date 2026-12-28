@@ -3,6 +3,11 @@ const Schema = mongoose.Schema;
 
 const conversationSchema = new Schema(
   {
+    participantKey: {
+      type: String,
+      unique: true,
+      sparse: true
+    },
     participants: {
       type: [
         {

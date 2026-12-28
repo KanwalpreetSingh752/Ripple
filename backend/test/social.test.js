@@ -88,6 +88,154 @@ test("conversations require two distinct participants", () => {
   assert.ok(conversation.validateSync().errors.participants);
 });
 
+test("createConversation rejects unauthenticated requests", async () => {
+  await assert.rejects(
+    resolvers.createConversation(
+      { userId: new mongoose.Types.ObjectId().toString() },
+      { isAuth: false },
+    ),
+    /not authenticated/,
+  );
+});
+
+test("createConversation rejects self-conversations", async () => {
+  const userId = new mongoose.Types.ObjectId().toString();
+  await assert.rejects(
+    resolvers.createConversation(
+      { userId: userId.toUpperCase() },
+      { isAuth: true, userId: userId },
+    ),
+    /cannot create a conversation with yourself/,
+  );
+});
+
+test("createConversation creates a direct conversation for an existing user", async (context) => {
+  const currentUserId = new mongoose.Types.ObjectId();
+  const targetUserId = new mongoose.Types.ObjectId();
+  const createdAt = new Date("2026-01-01T00:00:00.000Z");
+  const conversation = {
+    _id: new mongoose.Types.ObjectId(),
+    _doc: { participants: [{ name: "Current" }, { name: "Target" }] },
+    createdAt: createdAt,
+    updatedAt: createdAt,
+    populate: field => {
+      assert.equal(field, "participants");
+      return { execPopulate: async () => conversation };
+    },
+  };
+  let createdInput;
+  replace(context, User, "findById", async id => {
+    assert.equal(id, targetUserId.toString());
+    return { _id: targetUserId };
+  });
+  replace(context, Conversation, "findOne", async () => null);
+  replace(context, Conversation, "create", async input => {
+    createdInput = input;
+    return conversation;
+  });
+
+  const result = await resolvers.createConversation(
+    { userId: targetUserId.toString() },
+    { isAuth: true, userId: currentUserId.toString() },
+  );
+
+  assert.deepEqual(createdInput, {
+    participantKey: [currentUserId.toString(), targetUserId.toString()]
+      .sort()
+      .join(":"),
+    participants: [currentUserId.toString(), targetUserId.toString()],
+  });
+  assert.equal(result._id, conversation._id.toString());
+  assert.equal(result.updatedAt, createdAt.toISOString());
+});
+
+test("createConversation reuses an existing direct conversation", async (context) => {
+  const currentUserId = new mongoose.Types.ObjectId();
+  const targetUserId = new mongoose.Types.ObjectId();
+  const createdAt = new Date("2026-01-01T00:00:00.000Z");
+  const conversation = {
+    _id: new mongoose.Types.ObjectId(),
+    _doc: { participants: [{ name: "Current" }, { name: "Target" }] },
+    createdAt: createdAt,
+    updatedAt: createdAt,
+    populate: (field) => {
+      assert.equal(field, "participants");
+      return { execPopulate: async () => conversation };
+    },
+  };
+  let createCalled = false;
+  replace(context, User, "findById", async () => ({ _id: targetUserId }));
+  replace(context, Conversation, "findOne", async filter => {
+    assert.deepEqual(filter, {
+      participants: { $all: [currentUserId.toString(), targetUserId.toString()], $size: 2 },
+    });
+    return conversation;
+  });
+  replace(context, Conversation, "create", async () => {
+    createCalled = true;
+  });
+
+  const result = await resolvers.createConversation(
+    { userId: targetUserId.toString() },
+    { isAuth: true, userId: currentUserId.toString() },
+  );
+
+  assert.equal(createCalled, false);
+  assert.equal(result._id, conversation._id.toString());
+  assert.equal(result.createdAt, createdAt.toISOString());
+});
+
+test("conversations lists only the authenticated user's paginated conversations", async (context) => {
+  const userId = new mongoose.Types.ObjectId().toString();
+  const createdAt = new Date("2026-01-01T00:00:00.000Z");
+  const conversation = {
+    _id: new mongoose.Types.ObjectId(),
+    _doc: { participants: [{ name: "Current" }, { name: "Other" }] },
+    createdAt: createdAt,
+    updatedAt: createdAt,
+  };
+  let filter;
+  let skip;
+  let limit;
+  replace(context, Conversation, "countDocuments", async queryFilter => {
+    filter = queryFilter;
+    return 21;
+  });
+  replace(context, Conversation, "find", queryFilter => {
+    filter = queryFilter;
+    const query = {
+      sort: sort => {
+        assert.deepEqual(sort, { createdAt: -1 });
+        return query;
+      },
+      skip: value => {
+        skip = value;
+        return query;
+      },
+      limit: value => {
+        limit = value;
+        return query;
+      },
+      populate: async field => {
+        assert.equal(field, "participants");
+        return [conversation];
+      },
+    };
+    return query;
+  });
+
+  const result = await resolvers.conversations(
+    { page: 2 },
+    { isAuth: true, userId: userId },
+  );
+
+  assert.deepEqual(filter, { participants: userId });
+  assert.equal(skip, 20);
+  assert.equal(limit, 20);
+  assert.equal(result.totalConversations, 21);
+  assert.equal(result.conversations[0]._id, conversation._id.toString());
+});
+
 test("messages require a conversation, sender, and content", () => {
   const message = new Message({
     conversation: new mongoose.Types.ObjectId(),

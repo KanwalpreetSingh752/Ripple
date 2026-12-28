@@ -119,6 +119,7 @@ Queries:
 - `comments(postId, page)`
 - `followers(userId, page)`
 - `following(userId, page)`
+- `conversations(page)`
 - `messages(conversationId, page)`
 
 Mutations:
@@ -127,9 +128,12 @@ Mutations:
 - `likePost`, `unlikePost`
 - `createComment`, `updateComment`, `deleteComment`
 - `followUser`, `unfollowUser`
-- `sendMessage`, `markMessageRead`
+- `createConversation`, `sendMessage`, `markMessageRead`
 
 Protected operations require an `Authorization: Bearer <token>` header.
+Use `conversations(page)` to list the authenticated user's direct conversations,
+or `createConversation(userId)` to create or retrieve the direct conversation
+with another user. Conversation lists are paginated newest-first.
 
 ### Socket.IO
 
