@@ -20,11 +20,17 @@ class Messages extends Component {
     contacts: [],
     contactsLoading: false,
     showContacts: false,
+    isTyping: false,
+    otherUserTyping: false,
     error: null,
   };
 
   messagesEndRef = React.createRef();
   socket = null;
+  joinedConversationIds = new Set();
+  receivedMessageIds = new Set();
+  typingTimeout = null;
+  otherTypingTimeout = null;
 
   componentDidMount() {
     this.attachSocket();
@@ -36,9 +42,17 @@ class Messages extends Component {
       this.socket.off("connect", this.handleSocketConnect);
       this.socket.off("newMessage", this.handleNewMessage);
       this.socket.off("messageRead", this.handleMessageRead);
-      if (this.state.activeConversationId) {
-        this.socket.emit("leaveConversation", this.state.activeConversationId);
+      this.socket.off("typing", this.handleTyping);
+      this.socket.off("stopTyping", this.handleStopTyping);
+      clearTimeout(this.typingTimeout);
+      clearTimeout(this.otherTypingTimeout);
+      if (this.state.isTyping && this.state.activeConversationId) {
+        this.socket.emit("stopTyping", this.state.activeConversationId);
       }
+      this.state.conversations.forEach((conversation) =>
+        this.socket.emit("leaveConversation", conversation._id),
+      );
+      this.joinedConversationIds.clear();
       this.socket = null;
     }
   }
@@ -78,24 +92,37 @@ class Messages extends Component {
     this.socket.on("connect", this.handleSocketConnect);
     this.socket.on("newMessage", this.handleNewMessage);
     this.socket.on("messageRead", this.handleMessageRead);
-    if (this.socket.connected) {
-      this.joinActiveConversation();
-    }
+    this.socket.on("typing", this.handleTyping);
+    this.socket.on("stopTyping", this.handleStopTyping);
+    this.joinConversationRooms(this.state.conversations);
   };
 
   handleSocketConnect = () => {
-    this.joinActiveConversation();
+    this.joinedConversationIds.clear();
+    this.joinConversationRooms(this.state.conversations);
   };
 
-  joinActiveConversation = () => {
-    if (!this.socket || !this.state.activeConversationId) {
+  joinConversationRooms = (conversations) => {
+    conversations.forEach((conversation) =>
+      this.joinConversationRoom(conversation._id),
+    );
+  };
+
+  joinConversationRoom = (conversationId) => {
+    if (
+      !this.socket ||
+      !conversationId ||
+      this.joinedConversationIds.has(conversationId)
+    ) {
       return;
     }
+    this.joinedConversationIds.add(conversationId);
     this.socket.emit(
       "joinConversation",
-      this.state.activeConversationId,
+      conversationId,
       (error) => {
         if (error) {
+          this.joinedConversationIds.delete(conversationId);
           this.setState({ error: new Error(error.message) });
         }
       },
@@ -103,40 +130,90 @@ class Messages extends Component {
   };
 
   handleNewMessage = (message) => {
-    if (
-      !message ||
-      message.conversation !== this.state.activeConversationId
-    ) {
+    if (!message || this.receivedMessageIds.has(message._id)) {
       return;
     }
+    this.receivedMessageIds.add(message._id);
+    const isActiveConversation =
+      message.conversation === this.state.activeConversationId;
+    const isFromOtherUser = message.sender._id !== this.props.userId;
     this.setState((previousState) => {
       if (previousState.messages.some((item) => item._id === message._id)) {
         return null;
       }
+      const conversations = previousState.conversations.map((conversation) =>
+        conversation._id === message.conversation && isFromOtherUser
+          ? { ...conversation, unreadCount: conversation.unreadCount + 1 }
+          : conversation,
+      );
       return {
-        messages: [message, ...previousState.messages],
-        totalMessages: previousState.totalMessages + 1,
+        conversations: conversations,
+        messages: isActiveConversation
+          ? [message, ...previousState.messages]
+          : previousState.messages,
+        totalMessages: isActiveConversation
+          ? previousState.totalMessages + 1
+          : previousState.totalMessages,
       };
     });
-    if (message.sender._id !== this.props.userId) {
+    if (isActiveConversation && isFromOtherUser) {
       this.markMessageRead(message);
     }
   };
 
   handleMessageRead = (event) => {
-    if (
-      !event ||
-      event.conversationId !== this.state.activeConversationId
-    ) {
+    if (!event) {
       return;
     }
     this.setState((previousState) => ({
-      messages: previousState.messages.map((message) =>
-        message._id === event.messageId
-          ? { ...message, readAt: event.readAt }
-          : message,
-      ),
+      messages:
+        event.conversationId === previousState.activeConversationId
+          ? previousState.messages.map((message) =>
+              message._id === event.messageId
+                ? { ...message, readAt: event.readAt }
+                : message,
+            )
+          : previousState.messages,
+      conversations:
+        event.readerId === this.props.userId
+          ? previousState.conversations.map((conversation) =>
+              conversation._id === event.conversationId
+                ? {
+                    ...conversation,
+                    unreadCount: Math.max(0, conversation.unreadCount - 1),
+                  }
+                : conversation,
+            )
+          : previousState.conversations,
     }));
+  };
+
+  handleTyping = (event) => {
+    if (
+      !event ||
+      event.conversationId !== this.state.activeConversationId ||
+      event.userId === this.props.userId
+    ) {
+      return;
+    }
+    clearTimeout(this.otherTypingTimeout);
+    this.setState({ otherUserTyping: true });
+    this.otherTypingTimeout = setTimeout(
+      () => this.setState({ otherUserTyping: false }),
+      3000,
+    );
+  };
+
+  handleStopTyping = (event) => {
+    if (
+      !event ||
+      event.conversationId !== this.state.activeConversationId ||
+      event.userId === this.props.userId
+    ) {
+      return;
+    }
+    clearTimeout(this.otherTypingTimeout);
+    this.setState({ otherUserTyping: false });
   };
 
   markMessageRead = (message) => {
@@ -167,6 +244,7 @@ class Messages extends Component {
           conversations(page: $page) {
             conversations {
               _id
+              unreadCount
               participants {
                 _id
                 name
@@ -191,6 +269,7 @@ class Messages extends Component {
           },
           () => {
             if (data.conversations.length > 0) {
+              this.joinConversationRooms(data.conversations);
               this.selectConversation(data.conversations[0]);
             }
           },
@@ -229,14 +308,31 @@ class Messages extends Component {
           return;
         }
         const data = response.data.messages;
+        data.messages.forEach((message) =>
+          this.receivedMessageIds.add(message._id),
+        );
         this.setState((previousState) => ({
           messages: append
-            ? [...previousState.messages, ...data.messages]
+            ? [
+                ...previousState.messages,
+                ...data.messages.filter(
+                  (message) =>
+                    !previousState.messages.some(
+                      (item) => item._id === message._id,
+                    ),
+                ),
+              ]
             : data.messages,
           totalMessages: data.totalMessages,
           messagesPage: page,
           messagesLoading: false,
         }));
+        data.messages
+          .filter(
+            (message) =>
+              !message.readAt && message.sender._id !== this.props.userId,
+          )
+          .forEach(this.markMessageRead);
       })
       .catch((error) => {
         this.setState({ messagesLoading: false, error: error });
@@ -244,22 +340,22 @@ class Messages extends Component {
   };
 
   selectConversation = (conversation) => {
-    if (
-      this.socket &&
-      this.state.activeConversationId &&
-      this.state.activeConversationId !== conversation._id
-    ) {
-      this.socket.emit("leaveConversation", this.state.activeConversationId);
+    if (this.state.activeConversationId === conversation._id) {
+      return;
     }
+    this.stopTyping(this.state.activeConversationId);
+    clearTimeout(this.otherTypingTimeout);
     this.setState(
       {
         activeConversationId: conversation._id,
         messages: [],
         totalMessages: 0,
         messagesPage: 1,
+        isTyping: false,
+        otherUserTyping: false,
       },
       () => {
-        this.joinActiveConversation();
+        this.joinConversationRoom(conversation._id);
         this.loadMessages(conversation._id, 1, false);
       },
     );
@@ -313,6 +409,7 @@ class Messages extends Component {
         mutation CreateConversation($userId: ID!) {
           createConversation(userId: $userId) {
             _id
+            unreadCount
             participants {
               _id
               name
@@ -327,6 +424,7 @@ class Messages extends Component {
       .then((response) => {
         this.checkErrors(response, "Creating conversation failed.");
         const conversation = response.data.createConversation;
+        this.joinConversationRoom(conversation._id);
         this.setState((previousState) => ({
           conversations: previousState.conversations.some(
             (item) => item._id === conversation._id,
@@ -347,10 +445,34 @@ class Messages extends Component {
 
   messageInputChangeHandler = (event) => {
     this.setState({ messageInput: event.target.value });
+    const conversationId = this.state.activeConversationId;
+    if (!conversationId) {
+      return;
+    }
+    if (!this.state.isTyping && this.socket) {
+      this.socket.emit("typing", conversationId);
+      this.setState({ isTyping: true });
+    }
+    clearTimeout(this.typingTimeout);
+    this.typingTimeout = setTimeout(
+      () => this.stopTyping(conversationId),
+      1200,
+    );
+  };
+
+  stopTyping = (conversationId) => {
+    clearTimeout(this.typingTimeout);
+    if (conversationId && this.state.isTyping && this.socket) {
+      this.socket.emit("stopTyping", conversationId);
+    }
+    if (this.state.isTyping) {
+      this.setState({ isTyping: false });
+    }
   };
 
   sendMessageHandler = (event) => {
     event.preventDefault();
+    this.stopTyping(this.state.activeConversationId);
     const content = this.state.messageInput.trim();
     if (!content || this.state.sending || !this.state.activeConversationId) {
       return;
@@ -381,6 +503,7 @@ class Messages extends Component {
         this.checkErrors(response, "Sending message failed.");
         this.setState((previousState) => {
           const message = response.data.sendMessage;
+          this.receivedMessageIds.add(message._id);
           const alreadyReceived = previousState.messages.some(
             (item) => item._id === message._id,
           );
@@ -471,6 +594,11 @@ class Messages extends Component {
                     type="button"
                   >
                     {participant ? participant.name : "Unknown user"}
+                    {conversation.unreadCount > 0 && (
+                      <span className="messages__unread">
+                        {conversation.unreadCount}
+                      </span>
+                    )}
                   </button>
                 );
               })}
@@ -490,6 +618,11 @@ class Messages extends Component {
                 <h2>{activeParticipant.name}</h2>
               </header>
               <div className="messages__history" aria-live="polite">
+                {this.state.otherUserTyping && (
+                  <p className="messages__typing">
+                    {activeParticipant.name} is typing...
+                  </p>
+                )}
                 {this.state.totalMessages > this.state.messages.length &&
                   !this.state.messagesLoading && (
                     <button

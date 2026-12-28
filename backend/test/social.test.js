@@ -147,6 +147,7 @@ test("createConversation creates a direct conversation for an existing user", as
   });
   assert.equal(result._id, conversation._id.toString());
   assert.equal(result.updatedAt, createdAt.toISOString());
+  assert.equal(result.unreadCount, 0);
 });
 
 test("createConversation reuses an existing direct conversation", async (context) => {
@@ -223,6 +224,15 @@ test("conversations lists only the authenticated user's paginated conversations"
     };
     return query;
   });
+  replace(context, Message, "aggregate", async pipeline => {
+    assert.deepEqual(pipeline[0].$match.conversation.$in, [conversation._id]);
+    assert.equal(
+      pipeline[0].$match.sender.$ne.toString(),
+      userId,
+    );
+    assert.equal(pipeline[0].$match.readAt, null);
+    return [{ _id: conversation._id, count: 3 }];
+  });
 
   const result = await resolvers.conversations(
     { page: 2 },
@@ -234,6 +244,7 @@ test("conversations lists only the authenticated user's paginated conversations"
   assert.equal(limit, 20);
   assert.equal(result.totalConversations, 21);
   assert.equal(result.conversations[0]._id, conversation._id.toString());
+  assert.equal(result.conversations[0].unreadCount, 3);
 });
 
 test("messages require a conversation, sender, and content", () => {
@@ -361,6 +372,49 @@ test("sockets can leave a conversation room", () => {
   assert.equal(socket.leaveConversation(clientSocket, conversationId), true);
   assert.equal(leftRoom, socket.conversationRoom(conversationId));
   assert.equal(socket.leaveConversation(clientSocket, "invalid-id"), false);
+});
+
+test("typing events are sent only to other members of the conversation", async (context) => {
+  const conversationId = new mongoose.Types.ObjectId().toString();
+  const userId = new mongoose.Types.ObjectId().toString();
+  let emitted;
+  replace(context, Conversation, "findOne", async filter => {
+    assert.deepEqual(filter, {
+      _id: conversationId,
+      participants: userId,
+    });
+    return { _id: conversationId };
+  });
+  const clientSocket = {
+    userId: userId,
+    to: room => ({
+      emit: (event, data) => {
+        emitted = { room: room, event: event, data: data };
+      },
+    }),
+  };
+
+  assert.equal(
+    await socket.broadcastTyping(clientSocket, conversationId, "typing"),
+    true,
+  );
+  assert.deepEqual(emitted, {
+    room: socket.conversationRoom(conversationId),
+    event: "typing",
+    data: { conversationId: conversationId, userId: userId },
+  });
+  assert.equal(
+    await socket.broadcastTyping(clientSocket, conversationId, "stopTyping"),
+    true,
+  );
+  assert.equal(emitted.event, "stopTyping");
+
+  replace(context, Conversation, "findOne", async () => null);
+  assert.equal(
+    await socket.broadcastTyping(clientSocket, conversationId, "stopTyping"),
+    false,
+  );
+  assert.equal(emitted.event, "stopTyping");
 });
 
 test("sendMessage rejects unauthenticated requests", async () => {

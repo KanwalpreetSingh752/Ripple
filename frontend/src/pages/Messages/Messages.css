@@ -57,6 +57,22 @@
   text-align: left;
 }
 
+.messages__conversation {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.messages__unread {
+  min-width: 1.4rem;
+  padding: 0.1rem 0.35rem;
+  border-radius: 1rem;
+  background: #3b0062;
+  color: white;
+  font-size: 0.75rem;
+  text-align: center;
+}
+
 .messages__conversation:hover,
 .messages__contact:hover,
 .messages__conversation--active {
@@ -151,6 +167,13 @@
   color: #3b0062;
   cursor: pointer;
   font: inherit;
+}
+
+.messages__typing {
+  margin: 0 auto 0.25rem 0;
+  color: #666;
+  font-size: 0.85rem;
+  font-style: italic;
 }
 
 @media (max-width: 600px) {

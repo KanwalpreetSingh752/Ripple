@@ -75,6 +75,7 @@ module.exports = buildSchema(`
     type Conversation {
         _id: ID!
         participants: [User!]!
+        unreadCount: Int!
         createdAt: String!
         updatedAt: String!
     }

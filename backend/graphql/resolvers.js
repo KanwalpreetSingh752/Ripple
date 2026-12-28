@@ -1,4 +1,5 @@
 const bcrypt = require("bcryptjs");
+const mongoose = require("mongoose");
 const validator = require("validator");
 const User = require("../models/user");
 const jwt = require("jsonwebtoken");
@@ -37,9 +38,10 @@ const getConversationForParticipant = async (conversationId, userId) => {
 const getConversationParticipantKey = (firstUserId, secondUserId) =>
   [firstUserId.toString(), secondUserId.toString()].sort().join(":");
 
-const serializeConversation = (conversation) => ({
+const serializeConversation = (conversation, unreadCount = 0) => ({
   ...conversation._doc,
   _id: conversation._id.toString(),
+  unreadCount: unreadCount,
   createdAt: conversation.createdAt.toISOString(),
   updatedAt: conversation.updatedAt.toISOString(),
 });
@@ -671,9 +673,27 @@ module.exports = {
       .skip((page - 1) * perPage)
       .limit(perPage)
       .populate("participants");
+    const unreadCounts = await Message.aggregate([
+      {
+        $match: {
+          conversation: { $in: conversations.map((item) => item._id) },
+          sender: { $ne: new mongoose.Types.ObjectId(req.userId) },
+          readAt: null,
+        },
+      },
+      { $group: { _id: "$conversation", count: { $sum: 1 } } },
+    ]);
+    const unreadCountByConversation = new Map(
+      unreadCounts.map((item) => [item._id.toString(), item.count]),
+    );
 
     return {
-      conversations: conversations.map(serializeConversation),
+      conversations: conversations.map((conversation) =>
+        serializeConversation(
+          conversation,
+          unreadCountByConversation.get(conversation._id.toString()) || 0,
+        ),
+      ),
       totalConversations: totalConversations,
     };
   },

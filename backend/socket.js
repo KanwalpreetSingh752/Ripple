@@ -63,6 +63,31 @@ const leaveConversation = (socket, conversationId) => {
   return true;
 };
 
+const broadcastTyping = async (socket, conversationId, event) => {
+  if (!mongoose.Types.ObjectId.isValid(conversationId)) {
+    return false;
+  }
+
+  try {
+    const conversation = await Conversation.findOne({
+      _id: conversationId,
+      participants: socket.userId
+    });
+    if (!conversation) {
+      return false;
+    }
+
+    socket.to(conversationRoom(conversationId)).emit(event, {
+      conversationId: conversationId,
+      userId: socket.userId
+    });
+    return true;
+  } catch (err) {
+    console.error(err);
+    return false;
+  }
+};
+
 const init = server => {
   io = socketIO(server, { origins: '*:*' });
   io.use(authenticateSocket);
@@ -72,6 +97,12 @@ const init = server => {
     });
     socket.on('leaveConversation', conversationId => {
       leaveConversation(socket, conversationId);
+    });
+    socket.on('typing', conversationId => {
+      broadcastTyping(socket, conversationId, 'typing');
+    });
+    socket.on('stopTyping', conversationId => {
+      broadcastTyping(socket, conversationId, 'stopTyping');
     });
   });
   return io;
@@ -90,5 +121,6 @@ module.exports = {
   conversationRoom: conversationRoom,
   authenticateSocket: authenticateSocket,
   joinConversation: joinConversation,
-  leaveConversation: leaveConversation
+  leaveConversation: leaveConversation,
+  broadcastTyping: broadcastTyping
 };

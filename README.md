@@ -141,6 +141,8 @@ The Socket.IO server shares the backend port. Clients connect with their JWT as 
 
 - `newMessage` is emitted to conversation members after a message is saved.
 - `messageRead` is emitted after the read state is saved.
+- Emit `typing` and `stopTyping` with a conversation ID to notify the other participant; the server verifies conversation membership.
+- `conversations(page)` includes each conversation's unread message count for the authenticated user.
 
 Use HTTPS/WSS in deployed environments to protect the connection and token.
 
