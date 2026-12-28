@@ -137,7 +137,7 @@ with another user. Conversation lists are paginated newest-first.
 
 ### Socket.IO
 
-The Socket.IO server shares the backend port. Clients connect with their JWT as the `token` query parameter; the server verifies the token before accepting the connection. To receive events for a conversation, emit `joinConversation` with its ID. The server checks conversation membership before joining the room.
+The Socket.IO server shares the backend port. Clients connect with their JWT as the `token` query parameter; the server verifies the token before accepting the connection. To receive events for a conversation, emit `joinConversation` with its ID. The server checks conversation membership before joining the room. Emit `leaveConversation` with the conversation ID when switching threads or disconnecting from a conversation.
 
 - `newMessage` is emitted to conversation members after a message is saved.
 - `messageRead` is emitted after the read state is saved.

@@ -55,12 +55,23 @@ const joinConversation = async (socket, conversationId, callback) => {
   }
 };
 
+const leaveConversation = (socket, conversationId) => {
+  if (!mongoose.Types.ObjectId.isValid(conversationId)) {
+    return false;
+  }
+  socket.leave(conversationRoom(conversationId));
+  return true;
+};
+
 const init = server => {
   io = socketIO(server, { origins: '*:*' });
   io.use(authenticateSocket);
   io.on('connection', socket => {
     socket.on('joinConversation', (conversationId, callback) => {
       joinConversation(socket, conversationId, callback);
+    });
+    socket.on('leaveConversation', conversationId => {
+      leaveConversation(socket, conversationId);
     });
   });
   return io;
@@ -78,5 +89,6 @@ module.exports = {
   getIO: getIO,
   conversationRoom: conversationRoom,
   authenticateSocket: authenticateSocket,
-  joinConversation: joinConversation
+  joinConversation: joinConversation,
+  leaveConversation: leaveConversation
 };

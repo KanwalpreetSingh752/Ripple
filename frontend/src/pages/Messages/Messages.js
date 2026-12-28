@@ -2,6 +2,7 @@ import React, { Component } from "react";
 
 import Button from "../../components/Button/Button";
 import ErrorHandler from "../../components/ErrorHandler/ErrorHandler";
+import { getSocket } from "../../util/socket";
 import "./Messages.css";
 
 class Messages extends Component {
@@ -23,9 +24,23 @@ class Messages extends Component {
   };
 
   messagesEndRef = React.createRef();
+  socket = null;
 
   componentDidMount() {
+    this.attachSocket();
     this.loadConversations();
+  }
+
+  componentWillUnmount() {
+    if (this.socket) {
+      this.socket.off("connect", this.handleSocketConnect);
+      this.socket.off("newMessage", this.handleNewMessage);
+      this.socket.off("messageRead", this.handleMessageRead);
+      if (this.state.activeConversationId) {
+        this.socket.emit("leaveConversation", this.state.activeConversationId);
+      }
+      this.socket = null;
+    }
   }
 
   componentDidUpdate(previousProps, previousState) {
@@ -53,6 +68,96 @@ class Messages extends Component {
     if (response.errors) {
       throw new Error(response.errors[0].message || fallback);
     }
+  };
+
+  attachSocket = () => {
+    this.socket = getSocket();
+    if (!this.socket) {
+      return;
+    }
+    this.socket.on("connect", this.handleSocketConnect);
+    this.socket.on("newMessage", this.handleNewMessage);
+    this.socket.on("messageRead", this.handleMessageRead);
+    if (this.socket.connected) {
+      this.joinActiveConversation();
+    }
+  };
+
+  handleSocketConnect = () => {
+    this.joinActiveConversation();
+  };
+
+  joinActiveConversation = () => {
+    if (!this.socket || !this.state.activeConversationId) {
+      return;
+    }
+    this.socket.emit(
+      "joinConversation",
+      this.state.activeConversationId,
+      (error) => {
+        if (error) {
+          this.setState({ error: new Error(error.message) });
+        }
+      },
+    );
+  };
+
+  handleNewMessage = (message) => {
+    if (
+      !message ||
+      message.conversation !== this.state.activeConversationId
+    ) {
+      return;
+    }
+    this.setState((previousState) => {
+      if (previousState.messages.some((item) => item._id === message._id)) {
+        return null;
+      }
+      return {
+        messages: [message, ...previousState.messages],
+        totalMessages: previousState.totalMessages + 1,
+      };
+    });
+    if (message.sender._id !== this.props.userId) {
+      this.markMessageRead(message);
+    }
+  };
+
+  handleMessageRead = (event) => {
+    if (
+      !event ||
+      event.conversationId !== this.state.activeConversationId
+    ) {
+      return;
+    }
+    this.setState((previousState) => ({
+      messages: previousState.messages.map((message) =>
+        message._id === event.messageId
+          ? { ...message, readAt: event.readAt }
+          : message,
+      ),
+    }));
+  };
+
+  markMessageRead = (message) => {
+    this.request(
+      `
+        mutation MarkMessageRead($conversationId: ID!, $messageId: ID!) {
+          markMessageRead(
+            conversationId: $conversationId,
+            messageId: $messageId
+          )
+        }
+      `,
+      {
+        conversationId: message.conversation,
+        messageId: message._id,
+      },
+    )
+      .then((response) =>
+        this.checkErrors(response, "Marking message read failed."),
+      )
+      .catch((error) => this.setState({ error: error }));
   };
 
   loadConversations = () => {
@@ -139,6 +244,13 @@ class Messages extends Component {
   };
 
   selectConversation = (conversation) => {
+    if (
+      this.socket &&
+      this.state.activeConversationId &&
+      this.state.activeConversationId !== conversation._id
+    ) {
+      this.socket.emit("leaveConversation", this.state.activeConversationId);
+    }
     this.setState(
       {
         activeConversationId: conversation._id,
@@ -146,7 +258,10 @@ class Messages extends Component {
         totalMessages: 0,
         messagesPage: 1,
       },
-      () => this.loadMessages(conversation._id, 1, false),
+      () => {
+        this.joinActiveConversation();
+        this.loadMessages(conversation._id, 1, false);
+      },
     );
   };
 
@@ -264,11 +379,22 @@ class Messages extends Component {
     )
       .then((response) => {
         this.checkErrors(response, "Sending message failed.");
-        this.setState((previousState) => ({
-          messages: [response.data.sendMessage, ...previousState.messages],
-          messageInput: "",
-          sending: false,
-        }));
+        this.setState((previousState) => {
+          const message = response.data.sendMessage;
+          const alreadyReceived = previousState.messages.some(
+            (item) => item._id === message._id,
+          );
+          return {
+            messages: alreadyReceived
+              ? previousState.messages
+              : [message, ...previousState.messages],
+            totalMessages: alreadyReceived
+              ? previousState.totalMessages
+              : previousState.totalMessages + 1,
+            messageInput: "",
+            sending: false,
+          };
+        });
       })
       .catch((error) => this.setState({ sending: false, error: error }));
   };
@@ -400,6 +526,10 @@ class Messages extends Component {
                       <time dateTime={message.createdAt}>
                         {new Date(message.createdAt).toLocaleString()}
                       </time>
+                      {message.sender._id === this.props.userId &&
+                        message.readAt && (
+                          <span className="messages__read">Seen</span>
+                        )}
                     </article>
                   ))}
                 <div ref={this.messagesEndRef} />

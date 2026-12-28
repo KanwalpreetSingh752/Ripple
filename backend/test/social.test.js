@@ -349,6 +349,20 @@ test("sockets can join only conversations where the user is a participant", asyn
   assert.equal(joinedRoom, socket.conversationRoom(conversationId));
 });
 
+test("sockets can leave a conversation room", () => {
+  const conversationId = new mongoose.Types.ObjectId().toString();
+  let leftRoom;
+  const clientSocket = {
+    leave: room => {
+      leftRoom = room;
+    },
+  };
+
+  assert.equal(socket.leaveConversation(clientSocket, conversationId), true);
+  assert.equal(leftRoom, socket.conversationRoom(conversationId));
+  assert.equal(socket.leaveConversation(clientSocket, "invalid-id"), false);
+});
+
 test("sendMessage rejects unauthenticated requests", async () => {
   await assert.rejects(
     resolvers.sendMessage(

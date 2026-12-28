@@ -105,6 +105,13 @@
   opacity: 0.75;
 }
 
+.messages__read {
+  display: block;
+  margin-top: 0.2rem;
+  font-size: 0.7rem;
+  text-align: right;
+}
+
 .messages__composer {
   display: flex;
   align-items: flex-end;
