@@ -6,6 +6,7 @@ const Post = require("../models/post");
 const Like = require("../models/like");
 const Comment = require("../models/comment");
 const Follow = require("../models/follow");
+const Notification = require("../models/notification");
 
 const getFollowData = async (follower, following) => {
   const [followingExists, followersCount, followingCount] = await Promise.all([
@@ -260,12 +261,23 @@ module.exports = {
       throw error;
     }
 
+    let createdLike = false;
     try {
       await Like.create({ user: req.userId, post: postId });
+      createdLike = true;
     } catch (err) {
       if (err.code !== 11000) {
         throw err;
       }
+    }
+
+    if (createdLike && post.creator.toString() !== req.userId.toString()) {
+      await Notification.create({
+        recipient: post.creator,
+        actor: req.userId,
+        type: "like",
+        post: postId,
+      });
     }
 
     const stats = await getPostStats(postId, req.userId);
@@ -322,6 +334,15 @@ module.exports = {
       content: content.trim(),
     });
     await comment.save();
+    if (post.creator.toString() !== req.userId.toString()) {
+      await Notification.create({
+        recipient: post.creator,
+        actor: req.userId,
+        type: "comment",
+        post: postId,
+        comment: comment._id,
+      });
+    }
     await comment.populate("creator").execPopulate();
     return {
       ...comment._doc,
@@ -406,12 +427,22 @@ module.exports = {
       throw error;
     }
 
+    let createdFollow = false;
     try {
       await Follow.create({ follower: req.userId, following: userId });
+      createdFollow = true;
     } catch (err) {
       if (err.code !== 11000) {
         throw err;
       }
+    }
+
+    if (createdFollow) {
+      await Notification.create({
+        recipient: userId,
+        actor: req.userId,
+        type: "follow",
+      });
     }
 
     return getFollowData(req.userId, userId);

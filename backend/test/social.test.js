@@ -63,6 +63,7 @@ test("likePost rejects unauthenticated requests", async () => {
 });
 
 test("likePost returns the current state when a like already exists", async (context) => {
+  let createdNotification = false;
   replace(context, Post, "findById", async () => ({ _id: "post-id" }));
   replace(context, Like, "create", async () => {
     const error = new Error("duplicate like");
@@ -72,6 +73,9 @@ test("likePost returns the current state when a like already exists", async (con
   replace(context, Like, "countDocuments", async () => 3);
   replace(context, Like, "exists", async () => ({ _id: "like-id" }));
   replace(context, Comment, "countDocuments", async () => 0);
+  replace(context, Notification, "create", async () => {
+    createdNotification = true;
+  });
 
   const result = await resolvers.likePost(
     { postId: "post-id" },
@@ -79,6 +83,39 @@ test("likePost returns the current state when a like already exists", async (con
   );
 
   assert.deepEqual(result, { likeCount: 3, likedByMe: true });
+  assert.equal(createdNotification, false);
+});
+
+test("likePost notifies the post owner but not when liking your own post", async (context) => {
+  let postOwner = "owner-id";
+  const createdNotifications = [];
+  replace(context, Post, "findById", async () => ({
+    creator: postOwner,
+  }));
+  replace(context, Like, "create", async () => ({}));
+  replace(context, Like, "countDocuments", async () => 1);
+  replace(context, Like, "exists", async () => true);
+  replace(context, Comment, "countDocuments", async () => 0);
+  replace(context, Notification, "create", async (notification) => {
+    createdNotifications.push(notification);
+  });
+
+  await resolvers.likePost(
+    { postId: "post-id" },
+    { isAuth: true, userId: "actor-id" },
+  );
+  postOwner = "actor-id";
+  await resolvers.likePost(
+    { postId: "post-id" },
+    { isAuth: true, userId: "actor-id" },
+  );
+
+  assert.deepEqual(createdNotifications, [{
+    recipient: "owner-id",
+    actor: "actor-id",
+    type: "like",
+    post: "post-id",
+  }]);
 });
 
 test("unlikePost removes the current user's like", async (context) => {
@@ -108,6 +145,46 @@ test("createComment rejects empty content", async () => {
     ),
     /comment is invalid/,
   );
+});
+
+test("createComment notifies the post owner but not when commenting on your own post", async (context) => {
+  const postId = new mongoose.Types.ObjectId().toString();
+  const actorId = new mongoose.Types.ObjectId().toString();
+  let postOwner = "owner-id";
+  const createdNotifications = [];
+  const createdAt = new Date();
+  replace(context, Post, "findById", async () => ({
+    creator: postOwner,
+  }));
+  replace(context, User, "findById", async () => ({ _id: "actor-id" }));
+  replace(context, Comment.prototype, "save", async function () {
+    this.createdAt = createdAt;
+    this.updatedAt = createdAt;
+    return this;
+  });
+  replace(context, Comment.prototype, "populate", function () {
+    return { execPopulate: async () => this };
+  });
+  replace(context, Notification, "create", async (notification) => {
+    createdNotifications.push(notification);
+  });
+
+  await resolvers.createComment(
+    { postId: postId, content: "A useful comment" },
+    { isAuth: true, userId: actorId },
+  );
+  postOwner = actorId;
+  await resolvers.createComment(
+    { postId: postId, content: "Another useful comment" },
+    { isAuth: true, userId: actorId },
+  );
+
+  assert.equal(createdNotifications.length, 1);
+  assert.equal(createdNotifications[0].recipient.toString(), "owner-id");
+  assert.equal(createdNotifications[0].actor.toString(), actorId);
+  assert.equal(createdNotifications[0].type, "comment");
+  assert.equal(createdNotifications[0].post.toString(), postId);
+  assert.ok(createdNotifications[0].comment);
 });
 
 test("updateComment rejects edits by another user", async (context) => {
@@ -142,13 +219,15 @@ test("followUser rejects following yourself", async () => {
 });
 
 test("followUser ignores an existing follow and returns follow counts", async (context) => {
-  let createdFollow = false;
+  let createdNotification = false;
   replace(context, User, "findById", async () => ({ _id: "user-id" }));
   replace(context, Follow, "create", async () => {
-    createdFollow = true;
     const error = new Error("duplicate follow");
     error.code = 11000;
     throw error;
+  });
+  replace(context, Notification, "create", async () => {
+    createdNotification = true;
   });
   replace(context, Follow, "exists", async () => ({ _id: "follow-id" }));
   replace(context, Follow, "countDocuments", async (filter) =>
@@ -160,12 +239,34 @@ test("followUser ignores an existing follow and returns follow counts", async (c
     { isAuth: true, userId: "user-id" },
   );
 
-  assert.equal(createdFollow, true);
+  assert.equal(createdNotification, false);
   assert.deepEqual(result, {
     following: true,
     followersCount: 4,
     followingCount: 2,
   });
+});
+
+test("followUser notifies the followed user for a new follow", async (context) => {
+  const createdNotifications = [];
+  replace(context, User, "findById", async () => ({ _id: "user-id" }));
+  replace(context, Follow, "create", async () => ({}));
+  replace(context, Follow, "exists", async () => true);
+  replace(context, Follow, "countDocuments", async () => 1);
+  replace(context, Notification, "create", async (notification) => {
+    createdNotifications.push(notification);
+  });
+
+  await resolvers.followUser(
+    { userId: "target-id" },
+    { isAuth: true, userId: "user-id" },
+  );
+
+  assert.deepEqual(createdNotifications, [{
+    recipient: "target-id",
+    actor: "user-id",
+    type: "follow",
+  }]);
 });
 
 test("following returns paginated followed users", async (context) => {
