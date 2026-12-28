@@ -4,8 +4,10 @@ const { validateSchema } = require("graphql");
 const mongoose = require("mongoose");
 
 const Comment = require("../models/comment");
+const Conversation = require("../models/conversation");
 const Follow = require("../models/follow");
 const Like = require("../models/like");
+const Message = require("../models/message");
 const Notification = require("../models/notification");
 const Post = require("../models/post");
 const User = require("../models/user");
@@ -53,6 +55,35 @@ test("notifications require recipient, actor, and a supported type", () => {
 
   notification.type = "message";
   assert.ok(notification.validateSync().errors.type);
+});
+
+test("conversations require two distinct participants", () => {
+  const firstUser = new mongoose.Types.ObjectId();
+  const secondUser = new mongoose.Types.ObjectId();
+  const conversation = new Conversation({
+    participants: [firstUser, secondUser],
+  });
+
+  assert.equal(conversation.validateSync(), undefined);
+  assert.equal(Conversation.schema.options.timestamps, true);
+
+  conversation.participants = [firstUser, firstUser];
+  assert.ok(conversation.validateSync().errors.participants);
+});
+
+test("messages require a conversation, sender, and content", () => {
+  const message = new Message({
+    conversation: new mongoose.Types.ObjectId(),
+    sender: new mongoose.Types.ObjectId(),
+    content: "Hello",
+  });
+
+  assert.equal(message.validateSync(), undefined);
+  assert.equal(message.readAt, null);
+  assert.equal(Message.schema.options.timestamps, true);
+
+  message.content = "";
+  assert.ok(message.validateSync().errors.content);
 });
 
 test("notifications rejects unauthenticated requests", async () => {
