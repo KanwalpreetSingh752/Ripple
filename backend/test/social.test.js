@@ -1,10 +1,12 @@
 const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { validateSchema } = require("graphql");
+const mongoose = require("mongoose");
 
 const Comment = require("../models/comment");
 const Follow = require("../models/follow");
 const Like = require("../models/like");
+const Notification = require("../models/notification");
 const Post = require("../models/post");
 const User = require("../models/user");
 const schema = require("../graphql/schema");
@@ -34,6 +36,23 @@ test("follows have a unique follower and following index", () => {
     return fields.follower === 1 && fields.following === 1 && options.unique;
   });
   assert.equal(hasUniqueIndex, true);
+});
+
+test("notifications require recipient, actor, and a supported type", () => {
+  const notification = new Notification({
+    recipient: new mongoose.Types.ObjectId(),
+    actor: new mongoose.Types.ObjectId(),
+    type: "like",
+  });
+
+  assert.equal(notification.validateSync(), undefined);
+  assert.equal(notification.readAt, null);
+  assert.equal(notification.post, undefined);
+  assert.equal(notification.comment, undefined);
+  assert.ok(notification.createdAt instanceof Date);
+
+  notification.type = "message";
+  assert.ok(notification.validateSync().errors.type);
 });
 
 test("likePost rejects unauthenticated requests", async () => {
