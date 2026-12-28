@@ -10,6 +10,37 @@ const Notification = require("../models/notification");
 const Conversation = require("../models/conversation");
 const Message = require("../models/message");
 
+const getConversationForParticipant = async (conversationId, userId) => {
+  const conversation = await Conversation.findById(conversationId);
+  if (!conversation) {
+    const error = new Error("conversation not found");
+    error.code = 404;
+    throw error;
+  }
+  const isParticipant = conversation.participants.some(
+    (participant) => participant.toString() === userId.toString(),
+  );
+  if (!isParticipant) {
+    const error = new Error("not authorized");
+    error.code = 403;
+    throw error;
+  }
+  return conversation;
+};
+
+const validateMessage = (content) => {
+  const trimmedContent = content.trim();
+  if (
+    validator.isEmpty(trimmedContent) ||
+    !validator.isLength(trimmedContent, { min: 1, max: 5000 })
+  ) {
+    const error = new Error("message is invalid");
+    error.code = 422;
+    throw error;
+  }
+  return trimmedContent;
+};
+
 const getFollowData = async (follower, following) => {
   const [followingExists, followersCount, followingCount] = await Promise.all([
     Follow.exists({ follower: follower, following: following }),
@@ -471,6 +502,59 @@ module.exports = {
     await Follow.findOneAndDelete({ follower: req.userId, following: userId });
     return getFollowData(req.userId, userId);
   },
+  sendMessage: async function ({ conversationId, content }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    await getConversationForParticipant(conversationId, req.userId);
+    const message = await Message.create({
+      conversation: conversationId,
+      sender: req.userId,
+      content: validateMessage(content),
+    });
+    await message.populate("sender").execPopulate();
+
+    return {
+      ...message._doc,
+      _id: message._id.toString(),
+      conversation: message.conversation.toString(),
+      readAt: message.readAt ? message.readAt.toISOString() : null,
+      createdAt: message.createdAt.toISOString(),
+      updatedAt: message.updatedAt.toISOString(),
+    };
+  },
+  markMessageRead: async function ({ conversationId, messageId }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    await getConversationForParticipant(conversationId, req.userId);
+    const message = await Message.findOne({
+      _id: messageId,
+      conversation: conversationId,
+    });
+    if (!message) {
+      const error = new Error("message not found");
+      error.code = 404;
+      throw error;
+    }
+    if (message.sender.toString() === req.userId.toString()) {
+      const error = new Error("cannot mark your own message as read");
+      error.code = 403;
+      throw error;
+    }
+
+    if (!message.readAt) {
+      message.readAt = new Date();
+      await message.save();
+    }
+    return true;
+  },
   markNotificationRead: async function ({ id }, req) {
     if (!req.isAuth) {
       const error = new Error("not authenticated");
@@ -580,20 +664,7 @@ module.exports = {
       throw error;
     }
 
-    const conversation = await Conversation.findById(conversationId);
-    if (!conversation) {
-      const error = new Error("conversation not found");
-      error.code = 404;
-      throw error;
-    }
-    const isParticipant = conversation.participants.some(
-      (participant) => participant.toString() === req.userId.toString(),
-    );
-    if (!isParticipant) {
-      const error = new Error("not authorized");
-      error.code = 403;
-      throw error;
-    }
+    await getConversationForParticipant(conversationId, req.userId);
 
     if (!page) {
       page = 1;

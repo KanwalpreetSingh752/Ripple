@@ -96,6 +96,171 @@ test("messages rejects unauthenticated requests", async () => {
   );
 });
 
+test("sendMessage rejects unauthenticated requests", async () => {
+  await assert.rejects(
+    resolvers.sendMessage(
+      { conversationId: "conversation-id", content: "Hello" },
+      { isAuth: false },
+    ),
+    /not authenticated/,
+  );
+});
+
+test("sendMessage persists trimmed content for a participant", async (context) => {
+  const conversationId = new mongoose.Types.ObjectId();
+  const senderId = new mongoose.Types.ObjectId();
+  const messageId = new mongoose.Types.ObjectId();
+  const createdAt = new Date("2026-01-01T00:00:00.000Z");
+  let createdInput;
+  const message = {
+    _id: messageId,
+    _doc: { sender: { _id: senderId }, content: "Hello" },
+    conversation: conversationId,
+    readAt: null,
+    createdAt: createdAt,
+    updatedAt: createdAt,
+    populate: (field) => {
+      assert.equal(field, "sender");
+      return { execPopulate: async () => message };
+    },
+  };
+  replace(context, Conversation, "findById", async () => ({
+    participants: [senderId],
+  }));
+  replace(context, Message, "create", async (input) => {
+    createdInput = input;
+    return message;
+  });
+
+  const result = await resolvers.sendMessage(
+    {
+      conversationId: conversationId.toString(),
+      content: "  Hello  ",
+    },
+    { isAuth: true, userId: senderId.toString() },
+  );
+
+  assert.deepEqual(createdInput, {
+    conversation: conversationId.toString(),
+    sender: senderId.toString(),
+    content: "Hello",
+  });
+  assert.equal(result._id, messageId.toString());
+  assert.equal(result.conversation, conversationId.toString());
+  assert.equal(result.createdAt, createdAt.toISOString());
+});
+
+test("sendMessage rejects non-participants without saving", async (context) => {
+  let messageSaved = false;
+  replace(context, Conversation, "findById", async () => ({
+    participants: [new mongoose.Types.ObjectId()],
+  }));
+  replace(context, Message, "create", async () => {
+    messageSaved = true;
+  });
+
+  await assert.rejects(
+    resolvers.sendMessage(
+      {
+        conversationId: new mongoose.Types.ObjectId().toString(),
+        content: "Hello",
+      },
+      {
+        isAuth: true,
+        userId: new mongoose.Types.ObjectId().toString(),
+      },
+    ),
+    /not authorized/,
+  );
+  assert.equal(messageSaved, false);
+});
+
+test("markMessageRead persists read state once for the other participant", async (context) => {
+  const conversationId = new mongoose.Types.ObjectId();
+  const recipientId = new mongoose.Types.ObjectId();
+  const senderId = new mongoose.Types.ObjectId();
+  const messageId = new mongoose.Types.ObjectId();
+  let saveCount = 0;
+  const message = {
+    sender: senderId,
+    readAt: null,
+    save: async () => {
+      saveCount++;
+    },
+  };
+  replace(context, Conversation, "findById", async () => ({
+    participants: [recipientId, senderId],
+  }));
+  replace(context, Message, "findOne", async (filter) => {
+    assert.deepEqual(filter, {
+      _id: messageId.toString(),
+      conversation: conversationId.toString(),
+    });
+    return message;
+  });
+
+  const args = {
+    conversationId: conversationId.toString(),
+    messageId: messageId.toString(),
+  };
+  const req = { isAuth: true, userId: recipientId.toString() };
+  assert.equal(await resolvers.markMessageRead(args, req), true);
+  assert.ok(message.readAt instanceof Date);
+  assert.equal(saveCount, 1);
+  assert.equal(await resolvers.markMessageRead(args, req), true);
+  assert.equal(saveCount, 1);
+});
+
+test("markMessageRead rejects non-participants before looking up the message", async (context) => {
+  let messageQueried = false;
+  replace(context, Conversation, "findById", async () => ({
+    participants: [new mongoose.Types.ObjectId()],
+  }));
+  replace(context, Message, "findOne", async () => {
+    messageQueried = true;
+    return null;
+  });
+
+  await assert.rejects(
+    resolvers.markMessageRead(
+      {
+        conversationId: new mongoose.Types.ObjectId().toString(),
+        messageId: new mongoose.Types.ObjectId().toString(),
+      },
+      {
+        isAuth: true,
+        userId: new mongoose.Types.ObjectId().toString(),
+      },
+    ),
+    /not authorized/,
+  );
+  assert.equal(messageQueried, false);
+});
+
+test("markMessageRead rejects marking your own message as read", async (context) => {
+  const conversationId = new mongoose.Types.ObjectId();
+  const userId = new mongoose.Types.ObjectId();
+  replace(context, Conversation, "findById", async () => ({
+    participants: [userId],
+  }));
+  replace(context, Message, "findOne", async () => ({
+    sender: userId,
+    readAt: null,
+    save: async () => assert.fail("own messages should not be marked read"),
+  }));
+
+  await assert.rejects(
+    resolvers.markMessageRead(
+      {
+        conversationId: conversationId.toString(),
+        messageId: new mongoose.Types.ObjectId().toString(),
+      },
+      { isAuth: true, userId: userId.toString() },
+    ),
+    /cannot mark your own message as read/,
+  );
+});
+
 test("messages rejects users outside the conversation", async (context) => {
   let messagesQueried = false;
   replace(context, Conversation, "findById", async () => ({

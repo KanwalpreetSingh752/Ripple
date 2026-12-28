@@ -120,6 +120,8 @@ module.exports = buildSchema(`
         followUser(userId: ID!) : FollowData!
         unfollowUser(userId: ID!) : FollowData!
         markNotificationRead(id: ID!) : Boolean!
+        sendMessage(conversationId: ID!, content: String!) : Message!
+        markMessageRead(conversationId: ID!, messageId: ID!) : Boolean!
     }
 
     type RootQuery{    
