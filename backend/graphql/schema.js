@@ -42,6 +42,21 @@ module.exports = buildSchema(`
         followingCount: Int!
     }
 
+    type Notification {
+        _id: ID!
+        actor: User!
+        type: String!
+        post: Post
+        comment: Comment
+        readAt: String
+        createdAt: String!
+    }
+
+    type NotificationData {
+        notifications: [Notification!]!
+        totalNotifications: Int!
+    }
+
     type UserData {
         users: [User!]!
         totalUsers: Int!
@@ -89,6 +104,7 @@ module.exports = buildSchema(`
         deleteComment(id: ID!) : Boolean!
         followUser(userId: ID!) : FollowData!
         unfollowUser(userId: ID!) : FollowData!
+        markNotificationRead(id: ID!) : Boolean!
     }
 
     type RootQuery{    
@@ -98,6 +114,7 @@ module.exports = buildSchema(`
         comments(postId: ID!, page: Int): CommentData!
         followers(userId: ID!, page: Int): UserData!
         following(userId: ID!, page: Int): UserData!
+        notifications(page: Int): NotificationData!
     }
 
     schema {

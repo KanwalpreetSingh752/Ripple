@@ -469,6 +469,29 @@ module.exports = {
     await Follow.findOneAndDelete({ follower: req.userId, following: userId });
     return getFollowData(req.userId, userId);
   },
+  markNotificationRead: async function ({ id }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const notification = await Notification.findOne({
+      _id: id,
+      recipient: req.userId,
+    });
+    if (!notification) {
+      const error = new Error("notification not found");
+      error.code = 404;
+      throw error;
+    }
+
+    if (!notification.readAt) {
+      notification.readAt = new Date();
+      await notification.save();
+    }
+    return true;
+  },
   comments: async function ({ postId, page }, req) {
     if (!req.isAuth) {
       const error = new Error("not authenticated");
@@ -508,6 +531,44 @@ module.exports = {
         updatedAt: comment.updatedAt.toISOString(),
       })),
       totalComments: totalComments,
+    };
+  },
+  notifications: async function ({ page }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+    if (!page) {
+      page = 1;
+    }
+    if (!Number.isInteger(page) || page < 1) {
+      const error = new Error("page is invalid");
+      error.code = 422;
+      throw error;
+    }
+
+    const perPage = 20;
+    const filter = { recipient: req.userId };
+    const totalNotifications = await Notification.countDocuments(filter);
+    const notifications = await Notification.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * perPage)
+      .limit(perPage)
+      .populate("actor")
+      .populate({ path: "post", populate: { path: "creator" } })
+      .populate({ path: "comment", populate: { path: "creator" } });
+
+    return {
+      notifications: notifications.map((notification) => ({
+        ...notification._doc,
+        _id: notification._id.toString(),
+        readAt: notification.readAt
+          ? notification.readAt.toISOString()
+          : null,
+        createdAt: notification.createdAt.toISOString(),
+      })),
+      totalNotifications: totalNotifications,
     };
   },
 

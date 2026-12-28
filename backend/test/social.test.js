@@ -55,6 +55,121 @@ test("notifications require recipient, actor, and a supported type", () => {
   assert.ok(notification.validateSync().errors.type);
 });
 
+test("notifications rejects unauthenticated requests", async () => {
+  await assert.rejects(
+    resolvers.notifications({}, { isAuth: false }),
+    /not authenticated/,
+  );
+});
+
+test("notifications returns only the current user's paginated notifications", async (context) => {
+  const createdAt = new Date("2026-01-01T00:00:00.000Z");
+  const notification = {
+    _id: { toString: () => "notification-id" },
+    _doc: { actor: { name: "Actor" }, type: "like" },
+    readAt: null,
+    createdAt: createdAt,
+  };
+  let filter;
+  let skip;
+  let limit;
+  const populatedPaths = [];
+  replace(context, Notification, "countDocuments", async (query) => {
+    filter = query;
+    return 25;
+  });
+  replace(context, Notification, "find", (queryFilter) => {
+    filter = queryFilter;
+    const query = {
+      sort: (sort) => {
+        assert.deepEqual(sort, { createdAt: -1 });
+        return query;
+      },
+      skip: (value) => {
+        skip = value;
+        return query;
+      },
+      limit: (value) => {
+        limit = value;
+        return query;
+      },
+      populate: (path) => {
+        populatedPaths.push(path);
+        if (populatedPaths.length === 3) {
+          return Promise.resolve([notification]);
+        }
+        return query;
+      },
+    };
+    return query;
+  });
+
+  const result = await resolvers.notifications(
+    { page: 2 },
+    { isAuth: true, userId: "recipient-id" },
+  );
+
+  assert.deepEqual(filter, { recipient: "recipient-id" });
+  assert.equal(skip, 20);
+  assert.equal(limit, 20);
+  assert.deepEqual(populatedPaths, [
+    "actor",
+    { path: "post", populate: { path: "creator" } },
+    { path: "comment", populate: { path: "creator" } },
+  ]);
+  assert.equal(result.totalNotifications, 25);
+  assert.equal(result.notifications[0]._id, "notification-id");
+  assert.equal(result.notifications[0].readAt, null);
+  assert.equal(result.notifications[0].createdAt, createdAt.toISOString());
+});
+
+test("markNotificationRead only marks the recipient's notification and is idempotent", async (context) => {
+  let saveCount = 0;
+  const notification = {
+    readAt: null,
+    save: async () => {
+      saveCount++;
+    },
+  };
+  replace(context, Notification, "findOne", async (filter) => {
+    assert.deepEqual(filter, {
+      _id: "notification-id",
+      recipient: "recipient-id",
+    });
+    return notification;
+  });
+
+  assert.equal(
+    await resolvers.markNotificationRead(
+      { id: "notification-id" },
+      { isAuth: true, userId: "recipient-id" },
+    ),
+    true,
+  );
+  assert.ok(notification.readAt instanceof Date);
+  assert.equal(saveCount, 1);
+  assert.equal(
+    await resolvers.markNotificationRead(
+      { id: "notification-id" },
+      { isAuth: true, userId: "recipient-id" },
+    ),
+    true,
+  );
+  assert.equal(saveCount, 1);
+});
+
+test("markNotificationRead rejects notifications owned by another user", async (context) => {
+  replace(context, Notification, "findOne", async () => null);
+
+  await assert.rejects(
+    resolvers.markNotificationRead(
+      { id: "notification-id" },
+      { isAuth: true, userId: "another-user" },
+    ),
+    /notification not found/,
+  );
+});
+
 test("likePost rejects unauthenticated requests", async () => {
   await assert.rejects(
     resolvers.likePost({ postId: "post-id" }, { isAuth: false }),
