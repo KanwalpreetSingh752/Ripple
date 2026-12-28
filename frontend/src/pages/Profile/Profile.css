@@ -9,6 +9,30 @@
   color: #464646;
 }
 
+.profile__header {
+  margin-bottom: 2rem;
+}
+
+.profile__posts {
+  text-align: left;
+}
+
+.profile__post {
+  padding: 1rem;
+  margin: 1rem 0;
+  border: 1px solid #dcdcdc;
+  border-radius: 5px;
+}
+
+.profile__post h3 {
+  margin-top: 0;
+}
+
+.profile__post time {
+  color: #707070;
+  font-size: 0.9rem;
+}
+
 @media (min-width: 768px) {
   .profile {
     width: 40rem;

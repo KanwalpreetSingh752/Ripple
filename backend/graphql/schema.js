@@ -108,6 +108,12 @@ module.exports = buildSchema(`
         totalPosts: Int!
     }
 
+    type ProfileData {
+        user: User!
+        posts: [Post!]!
+        totalPosts: Int!
+    }
+
     input UserInputData{
         email: String!
         name: String!
@@ -147,6 +153,7 @@ module.exports = buildSchema(`
         following(userId: ID!, page: Int): UserData!
         notifications(page: Int): NotificationData!
         conversations(page: Int): ConversationData!
+        profile(userId: ID!, page: Int): ProfileData!
         messages(conversationId: ID!, page: Int): MessageData!
     }
 

@@ -816,6 +816,56 @@ module.exports = {
     };
   },
 
+  profile: async function ({ userId, page }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+    if (!mongoose.Types.ObjectId.isValid(userId)) {
+      const error = new Error("user id is invalid");
+      error.code = 422;
+      throw error;
+    }
+    if (!page) {
+      page = 1;
+    }
+    if (!Number.isInteger(page) || page < 1) {
+      const error = new Error("page is invalid");
+      error.code = 422;
+      throw error;
+    }
+
+    const user = await User.findById(userId);
+    if (!user) {
+      const error = new Error("user not found");
+      error.code = 404;
+      throw error;
+    }
+
+    const perPage = 10;
+    const postFilter = { creator: userId };
+    const [totalPosts, posts] = await Promise.all([
+      Post.countDocuments(postFilter),
+      Post.find(postFilter)
+        .sort({ createdAt: -1 })
+        .skip((page - 1) * perPage)
+        .limit(perPage)
+        .populate("creator"),
+    ]);
+
+    return {
+      user: { ...user._doc, _id: user._id.toString() },
+      posts: posts.map((post) => ({
+        ...post._doc,
+        _id: post._id.toString(),
+        createdAt: post.createdAt.toISOString(),
+        updatedAt: post.updatedAt.toISOString(),
+      })),
+      totalPosts: totalPosts,
+    };
+  },
+
   posts: async function ({page, followingOnly}, req) {
     if (!req.isAuth) {
       const error = new Error("not authenticated");

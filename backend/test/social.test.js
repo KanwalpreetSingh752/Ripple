@@ -247,6 +247,91 @@ test("conversations lists only the authenticated user's paginated conversations"
   assert.equal(result.conversations[0].unreadCount, 3);
 });
 
+test("profile rejects unauthenticated requests", async () => {
+  await assert.rejects(
+    resolvers.profile(
+      { userId: new mongoose.Types.ObjectId().toString() },
+      { isAuth: false },
+    ),
+    /not authenticated/,
+  );
+});
+
+test("profile rejects an invalid user id", async () => {
+  await assert.rejects(
+    resolvers.profile(
+      { userId: "invalid-user-id" },
+      { isAuth: true },
+    ),
+    /user id is invalid/,
+  );
+});
+
+test("profile returns the user's status and paginated posts", async (context) => {
+  const userId = new mongoose.Types.ObjectId();
+  const postId = new mongoose.Types.ObjectId();
+  const createdAt = new Date("2026-01-01T00:00:00.000Z");
+  const user = {
+    _id: userId,
+    _doc: { name: "Profile User", status: "Hello there" },
+  };
+  const post = {
+    _id: postId,
+    _doc: {
+      title: "Profile post",
+      creator: { _id: userId, name: "Profile User" },
+    },
+    createdAt: createdAt,
+    updatedAt: createdAt,
+  };
+  let postFilter;
+  let skip;
+  let limit;
+  replace(context, User, "findById", async id => {
+    assert.equal(id, userId.toString());
+    return user;
+  });
+  replace(context, Post, "countDocuments", async filter => {
+    assert.deepEqual(filter, { creator: userId.toString() });
+    return 11;
+  });
+  replace(context, Post, "find", filter => {
+    postFilter = filter;
+    const query = {
+      sort: sort => {
+        assert.deepEqual(sort, { createdAt: -1 });
+        return query;
+      },
+      skip: value => {
+        skip = value;
+        return query;
+      },
+      limit: value => {
+        limit = value;
+        return query;
+      },
+      populate: async field => {
+        assert.equal(field, "creator");
+        return [post];
+      },
+    };
+    return query;
+  });
+
+  const result = await resolvers.profile(
+    { userId: userId.toString(), page: 2 },
+    { isAuth: true },
+  );
+
+  assert.deepEqual(postFilter, { creator: userId.toString() });
+  assert.equal(skip, 10);
+  assert.equal(limit, 10);
+  assert.equal(result.user.status, "Hello there");
+  assert.equal(result.posts[0]._id, postId.toString());
+  assert.equal(result.posts[0].createdAt, createdAt.toISOString());
+  assert.equal(result.totalPosts, 11);
+});
+
 test("messages require a conversation, sender, and content", () => {
   const message = new Message({
     conversation: new mongoose.Types.ObjectId(),
