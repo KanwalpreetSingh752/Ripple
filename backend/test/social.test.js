@@ -295,6 +295,14 @@ test("profile returns the user's status and paginated posts", async (context) =>
     assert.deepEqual(filter, { creator: userId.toString() });
     return 11;
   });
+  replace(context, Follow, "countDocuments", async filter => {
+    if (filter.following) {
+      assert.equal(filter.following, userId.toString());
+      return 5;
+    }
+    assert.equal(filter.follower, userId.toString());
+    return 3;
+  });
   replace(context, Post, "find", filter => {
     postFilter = filter;
     const query = {
@@ -330,6 +338,8 @@ test("profile returns the user's status and paginated posts", async (context) =>
   assert.equal(result.posts[0]._id, postId.toString());
   assert.equal(result.posts[0].createdAt, createdAt.toISOString());
   assert.equal(result.totalPosts, 11);
+  assert.equal(result.followersCount, 5);
+  assert.equal(result.followingCount, 3);
 });
 
 test("messages require a conversation, sender, and content", () => {

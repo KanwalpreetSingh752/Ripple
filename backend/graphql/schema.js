@@ -112,6 +112,8 @@ module.exports = buildSchema(`
         user: User!
         posts: [Post!]!
         totalPosts: Int!
+        followersCount: Int!
+        followingCount: Int!
     }
 
     input UserInputData{

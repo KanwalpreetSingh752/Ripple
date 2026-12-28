@@ -845,13 +845,15 @@ module.exports = {
 
     const perPage = 10;
     const postFilter = { creator: userId };
-    const [totalPosts, posts] = await Promise.all([
+    const [totalPosts, posts, followersCount, followingCount] = await Promise.all([
       Post.countDocuments(postFilter),
       Post.find(postFilter)
         .sort({ createdAt: -1 })
         .skip((page - 1) * perPage)
         .limit(perPage)
         .populate("creator"),
+      Follow.countDocuments({ following: userId }),
+      Follow.countDocuments({ follower: userId }),
     ]);
 
     return {
@@ -863,6 +865,8 @@ module.exports = {
         updatedAt: post.updatedAt.toISOString(),
       })),
       totalPosts: totalPosts,
+      followersCount: followersCount,
+      followingCount: followingCount,
     };
   },
 

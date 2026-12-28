@@ -13,6 +13,29 @@
   margin-bottom: 2rem;
 }
 
+.profile__tabs {
+  display: flex;
+  justify-content: center;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+  border-bottom: 1px solid #dcdcdc;
+}
+
+.profile__tab {
+  padding: 0.75rem;
+  border: 0;
+  border-bottom: 3px solid transparent;
+  background: none;
+  color: #464646;
+  cursor: pointer;
+  font: inherit;
+}
+
+.profile__tab--active {
+  border-bottom-color: #3b0062;
+  color: #3b0062;
+}
+
 .profile__posts {
   text-align: left;
 }
@@ -31,6 +54,15 @@
 .profile__post time {
   color: #707070;
   font-size: 0.9rem;
+}
+
+.profile__relationships {
+  text-align: left;
+}
+
+.profile__relationship {
+  padding: 1rem;
+  border-bottom: 1px solid #dcdcdc;
 }
 
 @media (min-width: 768px) {
