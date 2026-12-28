@@ -1,5 +1,6 @@
 const path = require('path');
 const fs = require('fs');
+const http = require('http');
 require('dotenv').config({ path: path.join(__dirname, '.env') });
 
 const express = require('express');
@@ -11,6 +12,7 @@ const graphqlSchema = require('./graphql/schema');
 const graphqlResolver = require('./graphql/resolvers');
 const auth = require('./middleware/auth')
 const authController = require('./controllers/auth');
+const socket = require('./socket');
 const app = express();
 
 if (!process.env.JWT_SECRET) {
@@ -105,6 +107,9 @@ app.use((error, req, res, next) => {
   res.status(status).json({ message: message, data: data });
 });
 
+const server = http.createServer(app);
+app.set('io', socket.init(server));
+
 const mongoUri = process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/messages';
 
 mongoose
@@ -117,7 +122,7 @@ mongoose
   })
   .catch(err => console.log(err));
 
-app.listen(process.env.PORT || 8081);
+server.listen(process.env.PORT || 8081);
 
   const clearImage = filePath => {
     filePath = path.join(__dirname, filePath);

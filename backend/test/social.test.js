@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const { test } = require("node:test");
 const { validateSchema } = require("graphql");
 const mongoose = require("mongoose");
+const jwt = require("jsonwebtoken");
 
 const Comment = require("../models/comment");
 const Conversation = require("../models/conversation");
@@ -13,6 +14,7 @@ const Post = require("../models/post");
 const User = require("../models/user");
 const schema = require("../graphql/schema");
 const resolvers = require("../graphql/resolvers");
+const socket = require("../socket");
 
 const replace = (context, target, property, value) => {
   const original = target[property];
@@ -21,6 +23,21 @@ const replace = (context, target, property, value) => {
     target[property] = original;
   });
 };
+
+const socketApp = (emittedEvents, eventOrder) => ({
+  get: name => name === "io"
+    ? {
+        to: room => ({
+          emit: (event, data) => {
+            if (eventOrder) {
+              eventOrder.push("emit");
+            }
+            emittedEvents.push({ room, event, data });
+          },
+        }),
+      }
+    : undefined,
+});
 
 test("social GraphQL schema is valid", () => {
   assert.deepEqual(validateSchema(schema), []);
@@ -96,6 +113,94 @@ test("messages rejects unauthenticated requests", async () => {
   );
 });
 
+test("socket connections require a valid JWT", (context) => {
+  const previousSecret = process.env.JWT_SECRET;
+  process.env.JWT_SECRET = "test-socket-secret";
+  context.after(() => {
+    if (previousSecret === undefined) {
+      delete process.env.JWT_SECRET;
+    } else {
+      process.env.JWT_SECRET = previousSecret;
+    }
+  });
+
+  const clientSocket = {
+    handshake: {
+      query: {
+        token: jwt.sign({ userId: "user-id" }, process.env.JWT_SECRET),
+      },
+    },
+  };
+  let authError;
+  socket.authenticateSocket(clientSocket, error => {
+    authError = error;
+  });
+  assert.equal(authError, undefined);
+  assert.equal(clientSocket.userId, "user-id");
+
+  const unauthenticatedSocket = { handshake: { query: {} } };
+  socket.authenticateSocket(unauthenticatedSocket, error => {
+    authError = error;
+  });
+  assert.match(authError.message, /not authenticated/);
+
+  socket.authenticateSocket(
+    { handshake: { query: { token: "invalid-token" } } },
+    error => {
+      authError = error;
+    },
+  );
+  assert.match(authError.message, /not authenticated/);
+});
+
+test("sockets can join only conversations where the user is a participant", async (context) => {
+  const conversationId = new mongoose.Types.ObjectId().toString();
+  const userId = new mongoose.Types.ObjectId().toString();
+  let joinedRoom;
+  let joinResponse;
+  let conversationExists = true;
+  const clientSocket = {
+    userId: userId,
+    join: room => {
+      joinedRoom = room;
+    },
+  };
+  replace(context, Conversation, "findOne", async filter => {
+    assert.deepEqual(filter, {
+      _id: conversationId,
+      participants: userId,
+    });
+    return conversationExists ? { _id: conversationId } : null;
+  });
+
+  await socket.joinConversation(
+    clientSocket,
+    conversationId,
+    (error, data) => {
+      joinResponse = { error: error, data: data };
+    },
+  );
+  assert.equal(joinedRoom, socket.conversationRoom(conversationId));
+  assert.deepEqual(joinResponse, {
+    error: null,
+    data: { conversationId: conversationId },
+  });
+
+  conversationExists = false;
+  await socket.joinConversation(
+    clientSocket,
+    conversationId,
+    (error, data) => {
+      joinResponse = { error: error, data: data };
+    },
+  );
+  assert.deepEqual(joinResponse, {
+    error: { message: "not authorized" },
+    data: undefined,
+  });
+  assert.equal(joinedRoom, socket.conversationRoom(conversationId));
+});
+
 test("sendMessage rejects unauthenticated requests", async () => {
   await assert.rejects(
     resolvers.sendMessage(
@@ -112,6 +217,7 @@ test("sendMessage persists trimmed content for a participant", async (context) =
   const messageId = new mongoose.Types.ObjectId();
   const createdAt = new Date("2026-01-01T00:00:00.000Z");
   let createdInput;
+  const eventOrder = [];
   const message = {
     _id: messageId,
     _doc: { sender: { _id: senderId }, content: "Hello" },
@@ -124,11 +230,13 @@ test("sendMessage persists trimmed content for a participant", async (context) =
       return { execPopulate: async () => message };
     },
   };
+  const emittedEvents = [];
   replace(context, Conversation, "findById", async () => ({
     participants: [senderId],
   }));
   replace(context, Message, "create", async (input) => {
     createdInput = input;
+    eventOrder.push("persist");
     return message;
   });
 
@@ -137,7 +245,11 @@ test("sendMessage persists trimmed content for a participant", async (context) =
       conversationId: conversationId.toString(),
       content: "  Hello  ",
     },
-    { isAuth: true, userId: senderId.toString() },
+    {
+      isAuth: true,
+      userId: senderId.toString(),
+      app: socketApp(emittedEvents, eventOrder),
+    },
   );
 
   assert.deepEqual(createdInput, {
@@ -148,6 +260,10 @@ test("sendMessage persists trimmed content for a participant", async (context) =
   assert.equal(result._id, messageId.toString());
   assert.equal(result.conversation, conversationId.toString());
   assert.equal(result.createdAt, createdAt.toISOString());
+  assert.equal(emittedEvents[0].room, socket.conversationRoom(conversationId));
+  assert.equal(emittedEvents[0].event, "newMessage");
+  assert.equal(emittedEvents[0].data._id, messageId.toString());
+  assert.deepEqual(eventOrder, ["persist", "emit"]);
 });
 
 test("sendMessage rejects non-participants without saving", async (context) => {
@@ -181,11 +297,14 @@ test("markMessageRead persists read state once for the other participant", async
   const senderId = new mongoose.Types.ObjectId();
   const messageId = new mongoose.Types.ObjectId();
   let saveCount = 0;
+  const emittedEvents = [];
+  const eventOrder = [];
   const message = {
     sender: senderId,
     readAt: null,
     save: async () => {
       saveCount++;
+      eventOrder.push("persist");
     },
   };
   replace(context, Conversation, "findById", async () => ({
@@ -203,12 +322,22 @@ test("markMessageRead persists read state once for the other participant", async
     conversationId: conversationId.toString(),
     messageId: messageId.toString(),
   };
-  const req = { isAuth: true, userId: recipientId.toString() };
+  const req = {
+    isAuth: true,
+    userId: recipientId.toString(),
+    app: socketApp(emittedEvents, eventOrder),
+  };
   assert.equal(await resolvers.markMessageRead(args, req), true);
   assert.ok(message.readAt instanceof Date);
   assert.equal(saveCount, 1);
+  assert.equal(emittedEvents.length, 1);
+  assert.equal(emittedEvents[0].event, "messageRead");
+  assert.equal(emittedEvents[0].data.messageId, messageId.toString());
+  assert.equal(emittedEvents[0].data.readerId, recipientId.toString());
+  assert.deepEqual(eventOrder, ["persist", "emit"]);
   assert.equal(await resolvers.markMessageRead(args, req), true);
   assert.equal(saveCount, 1);
+  assert.equal(emittedEvents.length, 1);
 });
 
 test("markMessageRead rejects non-participants before looking up the message", async (context) => {

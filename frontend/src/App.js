@@ -11,6 +11,7 @@ import FeedPage from "./pages/Feed/Feed";
 import SinglePostPage from "./pages/Feed/SinglePost/SinglePost";
 import LoginPage from "./pages/Auth/Login";
 import SignupPage from "./pages/Auth/Signup";
+import { connectSocket, disconnectSocket } from "./util/socket";
 import "./App.css";
 
 class App extends Component {
@@ -38,7 +39,12 @@ class App extends Component {
     const remainingMilliseconds =
       new Date(expiryDate).getTime() - new Date().getTime();
     this.setState({ isAuth: true, token: token, userId: userId });
+    connectSocket(token);
     this.setAutoLogout(remainingMilliseconds);
+  }
+
+  componentWillUnmount() {
+    disconnectSocket();
   }
 
   mobileNavHandler = (isOpen) => {
@@ -50,6 +56,7 @@ class App extends Component {
   };
 
   logoutHandler = () => {
+    disconnectSocket();
     this.setState({ isAuth: false, token: null });
     localStorage.removeItem("token");
     localStorage.removeItem("expiryDate");
@@ -104,6 +111,7 @@ class App extends Component {
         });
         localStorage.setItem("token", resData.data.login.token);
         localStorage.setItem("userId", resData.data.login.userId);
+        connectSocket(resData.data.login.token);
         const remainingMilliseconds = 60 * 60 * 1000;
         const expiryDate = new Date(
           new Date().getTime() + remainingMilliseconds,

@@ -22,6 +22,7 @@ A full-stack social media application built with React, Express, GraphQL, and Mo
 | API | GraphQL 15, `express-graphql`; REST endpoints for status and image upload |
 | Database | MongoDB, Mongoose 5 |
 | Authentication | JSON Web Tokens (`jsonwebtoken`), `bcryptjs` |
+| Real-time | Socket.IO 2 |
 | File uploads | Multer |
 | Configuration | `dotenv` |
 | Tests | Node.js test runner (`node --test`) |
@@ -35,6 +36,7 @@ flowchart LR
     subgraph Server["Express backend"]
         Middleware["CORS and JWT middleware"]
         GraphQL["GraphQL endpoint<br/>/graphql"]
+        Socket["Socket.IO<br/>authenticated message events"]
         REST["REST routes<br/>status and image upload"]
         Static["Static image service<br/>/images"]
         Resolvers["GraphQL resolvers"]
@@ -44,6 +46,7 @@ flowchart LR
     MongoDB[("MongoDB")]
 
     Browser -->|"GraphQL requests"| Middleware
+    Browser <-->|"Socket.IO events"| Socket
     Browser -->|"REST requests"| Middleware
     Browser -->|"Image requests"| Static
     Middleware --> GraphQL
@@ -116,6 +119,7 @@ Queries:
 - `comments(postId, page)`
 - `followers(userId, page)`
 - `following(userId, page)`
+- `messages(conversationId, page)`
 
 Mutations:
 
@@ -123,8 +127,18 @@ Mutations:
 - `likePost`, `unlikePost`
 - `createComment`, `updateComment`, `deleteComment`
 - `followUser`, `unfollowUser`
+- `sendMessage`, `markMessageRead`
 
 Protected operations require an `Authorization: Bearer <token>` header.
+
+### Socket.IO
+
+The Socket.IO server shares the backend port. Clients connect with their JWT as the `token` query parameter; the server verifies the token before accepting the connection. To receive events for a conversation, emit `joinConversation` with its ID. The server checks conversation membership before joining the room.
+
+- `newMessage` is emitted to conversation members after a message is saved.
+- `messageRead` is emitted after the read state is saved.
+
+Use HTTPS/WSS in deployed environments to protect the connection and token.
 
 ### REST and static files
 

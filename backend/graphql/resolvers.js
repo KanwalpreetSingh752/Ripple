@@ -9,6 +9,12 @@ const Follow = require("../models/follow");
 const Notification = require("../models/notification");
 const Conversation = require("../models/conversation");
 const Message = require("../models/message");
+const socket = require("../socket");
+
+const emitConversationEvent = (req, conversationId, event, data) => {
+  const io = req.app.get("io");
+  io.to(socket.conversationRoom(conversationId)).emit(event, data);
+};
 
 const getConversationForParticipant = async (conversationId, userId) => {
   const conversation = await Conversation.findById(conversationId);
@@ -517,7 +523,7 @@ module.exports = {
     });
     await message.populate("sender").execPopulate();
 
-    return {
+    const messageData = {
       ...message._doc,
       _id: message._id.toString(),
       conversation: message.conversation.toString(),
@@ -525,6 +531,8 @@ module.exports = {
       createdAt: message.createdAt.toISOString(),
       updatedAt: message.updatedAt.toISOString(),
     };
+    emitConversationEvent(req, conversationId, "newMessage", messageData);
+    return messageData;
   },
   markMessageRead: async function ({ conversationId, messageId }, req) {
     if (!req.isAuth) {
@@ -552,6 +560,12 @@ module.exports = {
     if (!message.readAt) {
       message.readAt = new Date();
       await message.save();
+      emitConversationEvent(req, conversationId, "messageRead", {
+        conversationId: conversationId,
+        messageId: messageId,
+        readerId: req.userId,
+        readAt: message.readAt.toISOString(),
+      });
     }
     return true;
   },
