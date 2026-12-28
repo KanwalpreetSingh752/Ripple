@@ -9,6 +9,7 @@ import MobileNavigation from "./components/Navigation/MobileNavigation/MobileNav
 import ErrorHandler from "./components/ErrorHandler/ErrorHandler";
 import FeedPage from "./pages/Feed/Feed";
 import SinglePostPage from "./pages/Feed/SinglePost/SinglePost";
+import ProfilePage from "./pages/Profile/Profile";
 import MessagesPage from "./pages/Messages/Messages";
 import LoginPage from "./pages/Auth/Login";
 import SignupPage from "./pages/Auth/Signup";
@@ -240,6 +241,11 @@ class App extends Component {
                 token={this.state.token}
               />
             )}
+          />
+          <Route
+            path="/profile/:userId"
+            exact
+            render={(props) => <ProfilePage {...props} />}
           />
           <Route
             path="/:postId"

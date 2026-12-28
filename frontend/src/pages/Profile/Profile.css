@@ -1,0 +1,16 @@
+.profile {
+  width: 90%;
+  margin: 2rem auto;
+  color: #3b0062;
+  text-align: center;
+}
+
+.profile h1 {
+  color: #464646;
+}
+
+@media (min-width: 768px) {
+  .profile {
+    width: 40rem;
+  }
+}
