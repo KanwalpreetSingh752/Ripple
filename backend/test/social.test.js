@@ -86,6 +86,102 @@ test("messages require a conversation, sender, and content", () => {
   assert.ok(message.validateSync().errors.content);
 });
 
+test("messages rejects unauthenticated requests", async () => {
+  await assert.rejects(
+    resolvers.messages(
+      { conversationId: "conversation-id" },
+      { isAuth: false },
+    ),
+    /not authenticated/,
+  );
+});
+
+test("messages rejects users outside the conversation", async (context) => {
+  let messagesQueried = false;
+  replace(context, Conversation, "findById", async () => ({
+    participants: [new mongoose.Types.ObjectId()],
+  }));
+  replace(context, Message, "countDocuments", async () => {
+    messagesQueried = true;
+    return 0;
+  });
+
+  await assert.rejects(
+    resolvers.messages(
+      {
+        conversationId: new mongoose.Types.ObjectId().toString(),
+      },
+      {
+        isAuth: true,
+        userId: new mongoose.Types.ObjectId().toString(),
+      },
+    ),
+    /not authorized/,
+  );
+  assert.equal(messagesQueried, false);
+});
+
+test("messages returns paginated history for a conversation participant", async (context) => {
+  const conversationId = new mongoose.Types.ObjectId();
+  const participantId = new mongoose.Types.ObjectId();
+  const messageId = new mongoose.Types.ObjectId();
+  const createdAt = new Date("2026-01-01T00:00:00.000Z");
+  const message = {
+    _id: messageId,
+    _doc: { sender: { name: "Sender" }, content: "Hello" },
+    conversation: conversationId,
+    readAt: null,
+    createdAt: createdAt,
+    updatedAt: createdAt,
+  };
+  let filter;
+  let skip;
+  let limit;
+  replace(context, Conversation, "findById", async () => ({
+    participants: [participantId],
+  }));
+  replace(context, Message, "countDocuments", async (queryFilter) => {
+    filter = queryFilter;
+    return 21;
+  });
+  replace(context, Message, "find", (queryFilter) => {
+    filter = queryFilter;
+    const query = {
+      sort: (sort) => {
+        assert.deepEqual(sort, { createdAt: -1 });
+        return query;
+      },
+      skip: (value) => {
+        skip = value;
+        return query;
+      },
+      limit: (value) => {
+        limit = value;
+        return query;
+      },
+      populate: async (field) => {
+        assert.equal(field, "sender");
+        return [message];
+      },
+    };
+    return query;
+  });
+
+  const result = await resolvers.messages(
+    { conversationId: conversationId.toString(), page: 2 },
+    { isAuth: true, userId: participantId.toString() },
+  );
+
+  assert.deepEqual(filter, { conversation: conversationId.toString() });
+  assert.equal(skip, 20);
+  assert.equal(limit, 20);
+  assert.equal(result.totalMessages, 21);
+  assert.equal(result.messages[0]._id, messageId.toString());
+  assert.equal(result.messages[0].conversation, conversationId.toString());
+  assert.equal(result.messages[0].readAt, null);
+  assert.equal(result.messages[0].createdAt, createdAt.toISOString());
+});
+
 test("notifications rejects unauthenticated requests", async () => {
   await assert.rejects(
     resolvers.notifications({}, { isAuth: false }),

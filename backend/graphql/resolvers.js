@@ -7,6 +7,8 @@ const Like = require("../models/like");
 const Comment = require("../models/comment");
 const Follow = require("../models/follow");
 const Notification = require("../models/notification");
+const Conversation = require("../models/conversation");
+const Message = require("../models/message");
 
 const getFollowData = async (follower, following) => {
   const [followingExists, followersCount, followingCount] = await Promise.all([
@@ -569,6 +571,58 @@ module.exports = {
         createdAt: notification.createdAt.toISOString(),
       })),
       totalNotifications: totalNotifications,
+    };
+  },
+  messages: async function ({ conversationId, page }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const conversation = await Conversation.findById(conversationId);
+    if (!conversation) {
+      const error = new Error("conversation not found");
+      error.code = 404;
+      throw error;
+    }
+    const isParticipant = conversation.participants.some(
+      (participant) => participant.toString() === req.userId.toString(),
+    );
+    if (!isParticipant) {
+      const error = new Error("not authorized");
+      error.code = 403;
+      throw error;
+    }
+
+    if (!page) {
+      page = 1;
+    }
+    if (!Number.isInteger(page) || page < 1) {
+      const error = new Error("page is invalid");
+      error.code = 422;
+      throw error;
+    }
+
+    const perPage = 20;
+    const filter = { conversation: conversationId };
+    const totalMessages = await Message.countDocuments(filter);
+    const messages = await Message.find(filter)
+      .sort({ createdAt: -1 })
+      .skip((page - 1) * perPage)
+      .limit(perPage)
+      .populate("sender");
+
+    return {
+      messages: messages.map((message) => ({
+        ...message._doc,
+        _id: message._id.toString(),
+        conversation: message.conversation.toString(),
+        readAt: message.readAt ? message.readAt.toISOString() : null,
+        createdAt: message.createdAt.toISOString(),
+        updatedAt: message.updatedAt.toISOString(),
+      })),
+      totalMessages: totalMessages,
     };
   },
 

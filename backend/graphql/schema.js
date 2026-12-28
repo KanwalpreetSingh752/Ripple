@@ -57,6 +57,21 @@ module.exports = buildSchema(`
         totalNotifications: Int!
     }
 
+    type Message {
+        _id: ID!
+        conversation: ID!
+        sender: User!
+        content: String!
+        readAt: String
+        createdAt: String!
+        updatedAt: String!
+    }
+
+    type MessageData {
+        messages: [Message!]!
+        totalMessages: Int!
+    }
+
     type UserData {
         users: [User!]!
         totalUsers: Int!
@@ -115,6 +130,7 @@ module.exports = buildSchema(`
         followers(userId: ID!, page: Int): UserData!
         following(userId: ID!, page: Int): UserData!
         notifications(page: Int): NotificationData!
+        messages(conversationId: ID!, page: Int): MessageData!
     }
 
     schema {
