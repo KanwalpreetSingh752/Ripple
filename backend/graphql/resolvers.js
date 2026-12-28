@@ -870,6 +870,52 @@ module.exports = {
     };
   },
 
+  searchUsers: async function ({ search, page }, req) {
+    if (!req.isAuth) {
+      const error = new Error("not authenticated");
+      error.code = 401;
+      throw error;
+    }
+
+    const searchTerm = search.trim();
+    if (!searchTerm || searchTerm.length > 100) {
+      const error = new Error("search term is invalid");
+      error.code = 422;
+      throw error;
+    }
+    if (!page) {
+      page = 1;
+    }
+    if (!Number.isInteger(page) || page < 1) {
+      const error = new Error("page is invalid");
+      error.code = 422;
+      throw error;
+    }
+
+    const escapedSearchTerm = searchTerm.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+    const expression = new RegExp(escapedSearchTerm, "i");
+    const filter = {
+      $or: [{ name: expression }, { email: expression }],
+    };
+    const perPage = 20;
+    const [totalUsers, users] = await Promise.all([
+      User.countDocuments(filter),
+      User.find(filter)
+        .select("name email")
+        .sort({ name: 1, _id: 1 })
+        .skip((page - 1) * perPage)
+        .limit(perPage),
+    ]);
+
+    return {
+      users: users.map((user) => ({
+        ...user._doc,
+        _id: user._id.toString(),
+      })),
+      totalUsers: totalUsers,
+    };
+  },
+
   posts: async function ({page, followingOnly}, req) {
     if (!req.isAuth) {
       const error = new Error("not authenticated");

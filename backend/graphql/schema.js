@@ -156,6 +156,7 @@ module.exports = buildSchema(`
         notifications(page: Int): NotificationData!
         conversations(page: Int): ConversationData!
         profile(userId: ID!, page: Int): ProfileData!
+        searchUsers(search: String!, page: Int): UserData!
         messages(conversationId: ID!, page: Int): MessageData!
     }
 

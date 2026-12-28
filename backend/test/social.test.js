@@ -342,6 +342,71 @@ test("profile returns the user's status and paginated posts", async (context) =>
   assert.equal(result.followingCount, 3);
 });
 
+test("searchUsers rejects unauthenticated requests", async () => {
+  await assert.rejects(
+    resolvers.searchUsers({ search: "Taylor" }, { isAuth: false }),
+    /not authenticated/,
+  );
+});
+
+test("searchUsers rejects blank search terms", async () => {
+  await assert.rejects(
+    resolvers.searchUsers({ search: "   " }, { isAuth: true }),
+    /search term is invalid/,
+  );
+});
+
+test("searchUsers matches literal name or email text and paginates results", async (context) => {
+  const userId = new mongoose.Types.ObjectId();
+  const user = {
+    _id: userId,
+    _doc: { name: "Taylor*", email: "taylor*@example.com" },
+  };
+  let filter;
+  let skip;
+  let limit;
+  replace(context, User, "countDocuments", async query => {
+    filter = query;
+    return 21;
+  });
+  replace(context, User, "find", queryFilter => {
+    filter = queryFilter;
+    const query = {
+      select: fields => {
+        assert.equal(fields, "name email");
+        return query;
+      },
+      sort: sort => {
+        assert.deepEqual(sort, { name: 1, _id: 1 });
+        return query;
+      },
+      skip: value => {
+        skip = value;
+        return query;
+      },
+      limit: async value => {
+        limit = value;
+        return [user];
+      },
+    };
+    return query;
+  });
+
+  const result = await resolvers.searchUsers(
+    { search: "  Taylor*  ", page: 2 },
+    { isAuth: true },
+  );
+
+  assert.equal(filter.$or[0].name.test("Taylor*"), true);
+  assert.equal(filter.$or[0].name.test("TaylorZZ"), false);
+  assert.equal(filter.$or[1].email.test("taylor*@example.com"), true);
+  assert.equal(filter.$or[0].name.ignoreCase, true);
+  assert.equal(skip, 20);
+  assert.equal(limit, 20);
+  assert.equal(result.users[0]._id, userId.toString());
+  assert.equal(result.totalUsers, 21);
+});
+
 test("messages require a conversation, sender, and content", () => {
   const message = new Message({
     conversation: new mongoose.Types.ObjectId(),

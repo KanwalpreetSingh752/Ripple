@@ -7,6 +7,7 @@ import Input from "../../components/Form/Input/Input";
 import Paginator from "../../components/Paginator/Paginator";
 import Loader from "../../components/Loader/Loader";
 import ErrorHandler from "../../components/ErrorHandler/ErrorHandler";
+import UserSearch from "../../components/UserSearch/UserSearch";
 import "./Feed.css";
 
 class Feed extends Component {
@@ -452,6 +453,7 @@ class Feed extends Component {
             New Post
           </Button>
         </section>
+        <UserSearch token={this.props.token} />
         <section className="feed__filters">
           <button
             className={
